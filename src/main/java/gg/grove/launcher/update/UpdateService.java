@@ -34,7 +34,7 @@ public final class UpdateService {
         this.currentVersion = currentVersion;
         String configured = System.getenv("GROVE_UPDATE_REPO");
         this.repository = configured == null || configured.isBlank()
-                ? "markplatonov12-arch/grove-launcher"
+                ? "grovelauncherdev/grove-launcher"
                 : configured.trim();
     }
 
