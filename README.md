@@ -87,7 +87,32 @@ powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -JcefDir "D:\grove\jcef"
 ```
 
-Для установщика `.exe` или `.msi` нужен WiX Toolset. Без него `jpackage` собирает только переносную папку.
+Для установщика `.exe` или `.msi` средствами `jpackage` нужен WiX Toolset. Для web-установщика ниже WiX не нужен.
+
+## Web-установщик
+
+`GroveSetup` — маленький установщик, который скачивает архив с приложением из GitHub Releases. Он собирается встроенным в Windows компилятором C# и не требует WiX, NSIS или Visual Studio.
+
+Соберите архив и установщик из готовой папки `dist-app\Grove`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.1.0 -SkipBuild
+```
+
+Без `-SkipBuild` скрипт сначала вызовет `package-windows.ps1`. Результат:
+
+- `build\release\Grove-win-x64.zip` — архив приложения;
+- `build\release\GroveSetup-0.1.0.exe` — установщик.
+
+Опубликуйте оба файла в релизе:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.1.0
+```
+
+Установщик ставит Grove в `%LOCALAPPDATA%\Programs\Grove` без прав администратора, создаёт ярлыки и запись в «Удаление программ». Данные в `%APPDATA%\Grove` не трогаются. Тихая установка: `GroveSetup-0.1.0.exe /S`, удаление: `Uninstall.exe /uninstall /S`.
+
+Встроенная проверка обновлений ищет в последнем релизе первый `.exe`-ассет, поэтому `GroveSetup` одновременно служит и обновлением.
 
 ## Где лежат данные
 
