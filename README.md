@@ -1,0 +1,184 @@
+# Grove
+
+Grove запускает Minecraft: Java Edition и держит сборки в порядке: аккаунты, загрузчики, Java, моды с Modrinth, логи и разбор падений. Окно собрано на HTML/CSS/JS внутри JCEF, ядро написано на Java 21.
+
+## Что умеет
+
+### Аккаунты
+
+- Microsoft: вход по device code, цепочка Xbox Live и XSTS, токен Minecraft, профиль, скин и плащ, обновление сессии.
+- Ely.by: официальный authserver, вход по логину и паролю, refresh, validate, invalidate и authlib-injector для запуска игры.
+- Офлайн: ник и UUID версии 3 по правилу `OfflinePlayer:<ник>`.
+- Несколько аккаунтов, быстрое переключение, выход и повторный вход.
+- Токены лежат в `accounts.vault` и шифруются AES-GCM. Ключ хранится в Windows Credential Manager, macOS Keychain или Linux Secret Service. Если системная связка недоступна, Grove пишет предупреждение и переходит на файл `.vault.key`.
+
+### Сборки и запуск
+
+- Vanilla, Fabric, Quilt, Forge и NeoForge.
+- Официальные манифесты Mojang, общий кэш версий, библиотек и ассетов.
+- Изоляция: у каждой сборки своя папка `game`, свои моды и настройки.
+- Память, разрешение, полноэкранный режим, JVM-аргументы и отдельный путь к Java для каждой сборки.
+- Поиск установленных Java, скачивание Temurin через Adoptium и проверка версии перед запуском.
+- Остановка игры из лаунчера и поток логов в реальном времени.
+
+### Моды
+
+- Поиск и установка с Modrinth.
+- Обязательные зависимости подтягиваются сразу.
+- Включение, выключение и удаление модов.
+- Импорт сторонних jar в папку сборки.
+
+### Логи и падения
+
+Grove читает `latest.log` и отчёты о крашах, затем объясняет причину простыми словами: не хватило памяти, неподходящая Java, проблема с OpenGL, дубликаты модов, конфликт зависимостей, ошибка mixin, отсутствующий класс. Если игру остановили вручную, ложного сообщения о краше не будет.
+
+### Обновления
+
+Grove проверяет последний релиз на GitHub, скачивает подходящий `.exe` или `.msi` и открывает установщик. Репозиторий задаётся переменной `GROVE_UPDATE_REPO`.
+
+### Интерфейс
+
+- JCEF и локальный сервер: нормальный origin для ES-модулей, текстур и моста Java ↔ JS.
+- 3D-просмотр скина на `skinview3d`.
+- Восемь тем на выбор: Grove, Полночь, Сакура, Угли, Графит, Светлая, Мороз и системная.
+- Свой акцентный цвет: восемь готовых оттенков или любой цвет с палитры. Акцент подстраивается под светлую и тёмную тему.
+- Русский интерфейс, короткие ошибки и подсказки, что делать дальше.
+
+## Требования
+
+- Windows 10 или 11 x64. Код собирается и на macOS/Linux, но готовый пакет проверен на Windows.
+- JDK 21 для сборки. Для самой игры Grove подберёт установленную Java или скачает нужную версию.
+- Интернет для входа, загрузки версий, модов и Java.
+
+## Сборка и запуск
+
+Windows:
+
+```bat
+gradlew.bat test
+gradlew.bat installDist
+build\install\grove-launcher\bin\grove-launcher.bat
+```
+
+macOS и Linux:
+
+```bash
+./gradlew test
+./gradlew installDist
+build/install/grove-launcher/bin/grove-launcher
+```
+
+При первом запуске из исходников Grove скачивает браузерное ядро JCEF, около 300 МБ, в `%APPDATA%\Grove\cache\jcef`. Окно с прогрессом показывает, сколько осталось.
+
+## Windows-пакет
+
+Соберите переносную папку с `Grove.exe`:
+
+```powershell
+$env:JAVA_HOME = "C:\path\to\jdk-21"
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+```
+
+Результат: `dist-app\Grove\Grove.exe`. Скрипт прогоняет тесты, собирает дистрибутив через `jpackage`, подставляет иконку и, если рядом есть скачанный JCEF, кладёт его внутрь пакета. Тогда первый запуск не ждёт загрузку браузера.
+
+Скрипт ищет JCEF в `GROVE_HOME\cache\jcef` и `%APPDATA%\Grove\cache\jcef`. Можно указать папку вручную:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -JcefDir "D:\grove\jcef"
+```
+
+Для установщика `.exe` или `.msi` нужен WiX Toolset. Без него `jpackage` собирает только переносную папку.
+
+## Где лежат данные
+
+- Windows: `%APPDATA%\Grove`
+- macOS: `~/Library/Application Support/Grove`
+- Linux: `$XDG_DATA_HOME/grove` или `~/.local/share/grove`
+
+Папку можно переопределить переменной `GROVE_HOME` или свойством `-Dgrove.home=...`.
+
+```text
+Grove/
+├── accounts.vault          зашифрованные аккаунты
+├── cache/
+│   ├── minecraft/          версии, библиотеки, ассеты
+│   ├── jcef/               браузерное ядро
+│   └── skins/              кэш скинов
+├── instances/<id>/game/    мир, моды, конфиги сборки
+├── runtime/                скачанные Java
+└── logs/                   логи лаунчера
+```
+
+## Настройки окружения
+
+| Переменная | Что делает |
+| --- | --- |
+| `GROVE_HOME` | Меняет папку данных. |
+| `GROVE_MS_CLIENT_ID` | Свой client id Azure для входа Microsoft. По умолчанию используется публичный client id лаунчера Minecraft. |
+| `GROVE_UPDATE_REPO` | Репозиторий GitHub для проверки обновлений, в формате `owner/repo`. |
+| `GROVE_DEBUG_PORT` | Открывает CDP-порт JCEF для отладки интерфейса. |
+
+Для диагностики запуска из исходников:
+
+```bat
+set GROVE_DEBUG_PORT=9222
+set JAVA_OPTS=-Dgrove.logLevel=DEBUG
+build\install\grove-launcher\bin\grove-launcher.bat
+```
+
+## Как устроен вход
+
+Microsoft:
+
+1. Лаунчер получает device code и показывает ссылку и код.
+2. После подтверждения Microsoft выдаёт access token и refresh token.
+3. Токен меняется на Xbox Live, затем на XSTS.
+4. XSTS меняется на токен Minecraft.
+5. Grove читает профиль, скин и плащ.
+
+Ely.by:
+
+1. Логин и пароль уходят в официальный authserver.
+2. Grove получает access token, client token и профиль.
+3. При запуске игры в authlib-injector передаётся `https://authserver.ely.by/api/authlib-injector`.
+4. При следующем старте токен проверяется через `validate` и обновляется через `refresh`.
+
+Офлайн:
+
+1. Ник проверяется по правилам Minecraft.
+2. UUID считается как MD5 от `OfflinePlayer:<ник>`.
+3. Токены не нужны.
+
+## Структура проекта
+
+```text
+grove-launcher/
+├── build.gradle.kts
+├── packaging/windows/grove.ico
+├── scripts/package-windows.ps1
+├── src/main/java/gg/grove/launcher/
+│   ├── app/        сборка сервисов и команды для интерфейса
+│   ├── auth/       Microsoft, Ely.by, offline, хранилище токенов
+│   ├── core/       HTTP, загрузки, пути, платформа
+│   ├── crash/      разбор логов и отчётов
+│   ├── game/       версии, загрузчики, Java, запуск, настройки
+│   ├── mods/       Modrinth и локальные моды
+│   ├── ui/         JCEF, локальный сервер, мост
+│   └── update/     проверка релизов GitHub
+├── src/main/resources/web/   HTML, CSS, JS, шрифты, skinview3d
+└── src/test/java/            тесты авторизации и хранилища
+```
+
+## Что пока не вошло
+
+- CurseForge. Сейчас моды берутся только с Modrinth.
+- Готовый установщик. Для него нужен WiX Toolset.
+- Автоматическая установка обновления без участия игрока. Grove скачивает файл и открывает установщик.
+
+## Проверка
+
+```bat
+gradlew.bat test
+```
+
+Тесты покрывают offline UUID, вход Microsoft и Ely.by на тестовом HTTP-сервере, шифрование vault, повреждение файла и сохранение аккаунтов. Запуск игры, установка модов, остановка, логи и разбор падений проверены вручную на Fabric 1.21.11 и 26.3.

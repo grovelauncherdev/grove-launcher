@@ -1,0 +1,19 @@
+.gradle/
+build/
+out/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+dist-app/
+dist-icon-test/
+logs/
+*.log
+
+# promo scratch / generated
+promo/build/
+promo/voice-tests/
+promo/audio-new/
+promo/audio/husky-backup/
+promo/grove-promo.mp4
