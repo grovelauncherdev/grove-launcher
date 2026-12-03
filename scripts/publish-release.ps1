@@ -2,12 +2,17 @@ param(
     [string]$Version = "0.1.0",
     [string]$Notes = "",
     [string]$GhPath = "gh",
+    [string]$GitPath = "",
     [switch]$Draft,
     [switch]$Prerelease
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+if ($GitPath) {
+    $env:Path = (Split-Path -Parent $GitPath) + ";" + $env:Path
+}
 $out = Join-Path $root "build\release"
 $setup = Join-Path $out "GroveSetup-$Version.exe"
 $zip = Join-Path $out "Grove-win-x64.zip"
@@ -33,8 +38,15 @@ Grove $Version
 }
 
 $tag = "v$Version"
-& $GhPath release view $tag 2>$null | Out-Null
-if ($LASTEXITCODE -eq 0) {
+$exists = $false
+try {
+    & $GhPath release view $tag --json tagName 2>&1 | Out-Null
+    $exists = ($LASTEXITCODE -eq 0)
+} catch {
+    $exists = $false
+}
+
+if ($exists) {
     Write-Host "Release $tag already exists, uploading assets ..."
     & $GhPath release upload $tag $setup $zip --clobber
 } else {
