@@ -2,8 +2,10 @@ package gg.grove.launcher.app;
 
 import gg.grove.launcher.auth.AccountView;
 import gg.grove.launcher.auth.AuthException;
+import gg.grove.launcher.auth.GameProfile;
 import gg.grove.launcher.auth.MinecraftSession;
 import gg.grove.launcher.auth.store.VaultException;
+import gg.grove.launcher.core.DownloadTask;
 import gg.grove.launcher.core.LauncherException;
 import gg.grove.launcher.core.Platform;
 import gg.grove.launcher.core.ProgressListener;
@@ -20,7 +22,9 @@ import gg.grove.launcher.game.settings.LauncherSettings;
 import gg.grove.launcher.game.version.VersionManifest;
 import gg.grove.launcher.mods.InstalledModView;
 import gg.grove.launcher.mods.ModSearchResult;
+import gg.grove.launcher.mods.ModpackService;
 import gg.grove.launcher.mods.ModrinthDtos;
+import gg.grove.launcher.skins.SkinService;
 import gg.grove.launcher.update.UpdateInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +33,7 @@ import javax.swing.JFileChooser;
 import javax.swing.SwingUtilities;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.Desktop;
+import java.awt.GraphicsEnvironment;
 import java.io.File;
 import java.net.URI;
 import java.nio.file.Files;
@@ -411,6 +416,341 @@ public final class GroveService implements GameEventSink {
         emit("mods.changed", Map.of("instanceId", instanceId));
     }
 
+    /* Modpacks */
+
+    public String searchModpacks(Map<String, Object> params) {
+        String query = string(params, "query");
+        String gameVersion = trimToNull(string(params, "gameVersion"));
+        String loader = trimToNull(string(params, "loader"));
+        int limit = Math.max(1, Math.min(40, integer(params, "limit", 20)));
+        int offset = Math.max(0, integer(params, "offset", 0));
+        return runTask("Поиск сборок", task -> {
+            List<ModSearchResult> results = core.modrinth().search(
+                    query,
+                    gameVersion,
+                    loader,
+                    "modpack",
+                    limit,
+                    offset
+            ).join();
+            return Map.of("results", results, "offset", offset, "limit", limit);
+        });
+    }
+
+    public String modpackVersions(String projectId) {
+        return runTask("Версии сборки", task -> {
+            List<ModrinthDtos.Version> versions = core.modrinth()
+                    .versions(projectId, null, null).join();
+            List<Map<String, Object>> simple = new ArrayList<>();
+            for (ModrinthDtos.Version version : versions) {
+                if (simple.size() >= 60) {
+                    break;
+                }
+                ModrinthDtos.File file = version.primaryFile();
+                simple.add(map(
+                        "id", version.id(),
+                        "name", version.name(),
+                        "versionNumber", version.version_number(),
+                        "type", version.version_type(),
+                        "downloads", version.downloads(),
+                        "published", version.date_published(),
+                        "gameVersions", version.game_versions(),
+                        "loaders", version.loaders(),
+                        "fileName", file == null ? null : file.filename(),
+                        "fileSize", file == null ? null : file.size()
+                ));
+            }
+            return Map.of("versions", simple);
+        });
+    }
+
+    public String installModpack(Map<String, Object> params) {
+        return runTask("Установка сборки", task -> {
+            String versionId = string(params, "versionId");
+            if (versionId == null || versionId.isBlank()) {
+                throw new LauncherException(
+                        LauncherException.BAD_INPUT,
+                        "Выберите версию сборки.",
+                        "Обновите список версий и попробуйте снова."
+                );
+            }
+            int memory = integer(params, "memoryMb", core.settings().get().memoryMb());
+            int width = integer(params, "width", core.settings().get().width());
+            int height = integer(params, "height", core.settings().get().height());
+            String preferredName = string(params, "name");
+
+            ModrinthDtos.Version version = core.modrinth().version(versionId).join();
+            ModrinthDtos.File file = version.primaryFile();
+            if (file == null || file.url() == null || file.filename() == null
+                    || !file.filename().toLowerCase(Locale.ROOT).endsWith(".mrpack")) {
+                throw new LauncherException(
+                        LauncherException.MODS,
+                        "У этой версии сборки нет .mrpack файла.",
+                        "Выберите другую версию на Modrinth."
+                );
+            }
+            Path cache = core.paths().cache().resolve("modpacks");
+            Files.createDirectories(cache);
+            String safeName = file.filename().replaceAll("[^A-Za-z0-9._-]", "-");
+            Path archive = cache.resolve(version.id() + "-" + safeName);
+            String sha1 = file.hashes() == null ? null : file.hashes().sha1();
+            String sha512 = file.hashes() == null ? null : file.hashes().sha512();
+            task.progress().onProgress("modpack", 0, 0, "Скачиваю " + version.name());
+            core.downloader().download(new DownloadTask(
+                    URI.create(file.url()),
+                    archive,
+                    sha1,
+                    sha512,
+                    file.size(),
+                    "Сборка " + version.name()
+            ), task.progress()).join();
+            return installArchive(archive, preferredName, memory, width, height, task.progress());
+        });
+    }
+
+    public Map<String, Object> chooseModpackArchive() {
+        if (GraphicsEnvironment.isHeadless()) {
+            return Map.of();
+        }
+        final Path[] chosen = new Path[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JFileChooser chooser = new JFileChooser();
+                chooser.setDialogTitle("Открыть сборку Modrinth");
+                chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+                chooser.setFileFilter(new FileNameExtensionFilter(
+                        "Modrinth modpack (*.mrpack)", "mrpack", "zip"));
+                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    chosen[0] = chooser.getSelectedFile().toPath();
+                }
+            });
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of();
+        } catch (Exception e) {
+            log.debug("Modpack chooser failed", e);
+            return Map.of();
+        }
+        return chosen[0] == null ? Map.of() : map("path", chosen[0].toString());
+    }
+
+    public String importModpack(String path) {
+        return runTask("Импорт сборки", task -> {
+            Path archive = Path.of(path == null ? "" : path);
+            if (!Files.isRegularFile(archive)) {
+                throw new LauncherException(
+                        LauncherException.BAD_INPUT,
+                        "Файл сборки не найден.",
+                        "Выберите .mrpack ещё раз."
+                );
+            }
+            String name = archive.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (!name.endsWith(".mrpack") && !name.endsWith(".zip")) {
+                throw new LauncherException(
+                        LauncherException.BAD_INPUT,
+                        "Grove открывает .mrpack и .zip.",
+                        "Выберите файл сборки Modrinth."
+                );
+            }
+            LauncherSettings settings = core.settings().get();
+            return installArchive(
+                    archive,
+                    null,
+                    settings.memoryMb(),
+                    settings.width(),
+                    settings.height(),
+                    task.progress()
+            );
+        });
+    }
+
+    public String exportModpack(String id) {
+        return runTask("Экспорт сборки", task -> {
+            Instance instance = core.instances().require(id);
+            Path target = chooseExportPath(instance);
+            if (target == null) {
+                return Map.of("cancelled", true);
+            }
+            core.modpacks().export(instance, target);
+            return map("path", target.toString(), "name", target.getFileName().toString());
+        });
+    }
+
+    private Map<String, Object> installArchive(
+            Path archive,
+            String preferredName,
+            int memory,
+            int width,
+            int height,
+            ProgressListener progress
+    ) {
+        ModpackService.Pack pack = core.modpacks().read(archive);
+        String name = preferredName == null || preferredName.isBlank()
+                ? pack.name()
+                : preferredName;
+        name = instanceName(name);
+        LoaderType loader = pack.loader();
+        String loaderVersion = pack.loaderVersion();
+        if (loader != LoaderType.VANILLA && (loaderVersion == null || loaderVersion.isBlank())) {
+            throw new LauncherException(
+                    LauncherException.LOADER,
+                    "В сборке не указана версия " + loader.label() + ".",
+                    "Попросите автора обновить сборку или установите её вручную."
+            );
+        }
+        String runtimeId = core.loaders()
+                .install(loader, pack.gameVersion(), loaderVersion, progress).join();
+        Instance instance = core.instances().create(
+                name,
+                pack.gameVersion(),
+                loader,
+                loaderVersion,
+                runtimeId,
+                memory,
+                width,
+                height,
+                null
+        );
+        ModpackService.InstallResult result;
+        try {
+            result = core.modpacks().install(instance, pack, archive, progress);
+        } catch (RuntimeException e) {
+            try {
+                core.instances().delete(instance.id());
+            } catch (RuntimeException cleanup) {
+                log.warn("Could not remove the half-installed instance {}", instance.id(), cleanup);
+            }
+            throw e;
+        }
+        core.mods().importExternal(instance);
+        core.settings().update(core.settings().get().withActiveInstance(instance.id()));
+        emit("instances.changed", Map.of());
+        emit("instances.selected", Map.of("id", instance.id()));
+        return map(
+                "id", instance.id(),
+                "name", name,
+                "files", result.downloaded(),
+                "overrides", result.overridden(),
+                "skipped", result.skipped()
+        );
+    }
+
+    private Path chooseExportPath(Instance instance) {
+        String safeName = instance.name().replaceAll("[^\\p{L}\\p{N}._ -]", "").trim();
+        if (safeName.isBlank()) {
+            safeName = "grove-pack";
+        }
+        if (safeName.length() > 60) {
+            safeName = safeName.substring(0, 60).trim();
+        }
+        if (GraphicsEnvironment.isHeadless()) {
+            return core.paths().root().resolve("exports").resolve(safeName + ".mrpack");
+        }
+        final Path[] chosen = new Path[1];
+        try {
+            String initial = safeName;
+            SwingUtilities.invokeAndWait(() -> {
+                JFileChooser chooser = new JFileChooser();
+                chooser.setDialogTitle("Сохранить сборку как .mrpack");
+                chooser.setFileFilter(new FileNameExtensionFilter(
+                        "Modrinth modpack (*.mrpack)", "mrpack"));
+                chooser.setSelectedFile(new File(initial + ".mrpack"));
+                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    String path = chooser.getSelectedFile().getAbsolutePath();
+                    if (!path.toLowerCase(Locale.ROOT).endsWith(".mrpack")) {
+                        path += ".mrpack";
+                    }
+                    chosen[0] = Path.of(path);
+                }
+            });
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            log.debug("Export chooser failed", e);
+            return null;
+        }
+        return chosen[0];
+    }
+
+    private static String instanceName(String value) {
+        String name = value == null ? "" : value.trim();
+        if (name.isEmpty()) {
+            name = "Сборка Modrinth";
+        }
+        if (name.length() > 48) {
+            name = name.substring(0, 48).trim();
+        }
+        return name;
+    }
+
+    /* Skins */
+
+    public Map<String, Object> chooseSkin() {
+        if (GraphicsEnvironment.isHeadless()) {
+            return Map.of();
+        }
+        final Path[] chosen = new Path[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JFileChooser chooser = new JFileChooser();
+                chooser.setDialogTitle("Выберите скин");
+                chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+                chooser.setFileFilter(new FileNameExtensionFilter("PNG (*.png)", "png"));
+                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    chosen[0] = chooser.getSelectedFile().toPath();
+                }
+            });
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of();
+        } catch (Exception e) {
+            log.debug("Skin chooser failed", e);
+            return Map.of();
+        }
+        if (chosen[0] == null) {
+            return Map.of();
+        }
+        SkinService.SkinFile file = SkinService.inspect(chosen[0]);
+        return map(
+                "path", chosen[0].toString(),
+                "name", chosen[0].getFileName().toString(),
+                "width", file.width(),
+                "height", file.height(),
+                "size", file.bytes().length,
+                "dataUrl", SkinService.dataUrl(file)
+        );
+    }
+
+    public String uploadSkin(String uuid, String path, String variant) {
+        return runTask("Смена скина", task -> {
+            if (uuid == null || uuid.isBlank()) {
+                throw new AuthException(
+                        AuthException.ACCOUNT_MISSING,
+                        "Сначала выберите аккаунт Microsoft.",
+                        "Откройте меню аккаунта слева."
+                );
+            }
+            GameProfile profile = core.skins()
+                    .upload(UUID.fromString(uuid), Path.of(path == null ? "" : path), variant)
+                    .join();
+            emit("accounts.changed", Map.of());
+            return map(
+                    "username", profile.name(),
+                    "skinUrl", profile.skinUrl(),
+                    "skinModel", profile.skinModel()
+            );
+        });
+    }
+
+    public String clearSkin(String uuid) {
+        return runTask("Сброс скина", task -> {
+            GameProfile profile = core.skins().clear(UUID.fromString(uuid)).join();
+            emit("accounts.changed", Map.of());
+            return map("username", profile.name(), "skinUrl", profile.skinUrl());
+        });
+    }
+
     public LauncherSettings saveSettings(Map<String, Object> params) {
         LauncherSettings current = core.settings().get();
         LauncherSettings next = new LauncherSettings(
@@ -699,6 +1039,14 @@ public final class GroveService implements GameEventSink {
     private static String stringOrDefault(Map<String, Object> params, String key, String fallback) {
         String value = string(params, key);
         return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private static int integer(Map<String, Object> params, String key, int fallback) {

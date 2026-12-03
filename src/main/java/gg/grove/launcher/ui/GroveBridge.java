@@ -213,6 +213,19 @@ public final class GroveBridge extends CefNativeAdapter implements CefMessageRou
                 service.removeMod(text(params, "instanceId"), text(params, "fileName"));
                 yield Map.of();
             }
+            case "modpacks.search" -> task(service.searchModpacks(params));
+            case "modpacks.versions" -> task(service.modpackVersions(text(params, "projectId")));
+            case "modpacks.install" -> task(service.installModpack(params));
+            case "modpacks.choose" -> service.chooseModpackArchive();
+            case "modpacks.import" -> task(service.importModpack(text(params, "path")));
+            case "modpacks.export" -> task(service.exportModpack(text(params, "id")));
+            case "skins.choose" -> service.chooseSkin();
+            case "skins.upload" -> task(service.uploadSkin(
+                    text(params, "uuid"),
+                    text(params, "path"),
+                    text(params, "variant")
+            ));
+            case "skins.reset" -> task(service.clearSkin(text(params, "uuid")));
             case "settings.get" -> service.settings();
             case "settings.save" -> service.saveSettings(params);
             case "system.gpus" -> service.gpus();

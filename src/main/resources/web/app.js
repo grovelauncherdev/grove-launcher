@@ -32,6 +32,7 @@ const state = {
     deviceCode: null,
     deviceCodeOpened: false,
     skin: { viewer: null, controls: null, raf: 0, key: null, canvas: null },
+    skinEditor: { viewer: null, controls: null, raf: 0, modal: null, source: null, model: 'classic' },
     modal: null
 };
 
@@ -110,6 +111,15 @@ function formatDownloads(value) {
         return `${(number / 1000).toFixed(number >= 10000 ? 0 : 1).replace('.', ',')} тыс.`;
     }
     return String(number);
+}
+
+function formatSize(value) {
+    const bytes = Number(value || 0);
+    if (!bytes) return '';
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1073741824).toFixed(1).replace('.', ',')} ГБ`;
+    if (bytes >= 1024 * 1024) return `${Math.round(bytes / 1048576)} МБ`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} КБ`;
+    return `${bytes} Б`;
 }
 
 function formatDate(iso) {
@@ -691,6 +701,7 @@ function dashboardHtml() {
             <aside class="skin-stage">
                 <canvas id="skinCanvas"></canvas>
                 <div class="skin-floor"></div>
+                ${account?.type === 'MICROSOFT' ? `<button class="skin-edit" type="button" data-action="edit-skin" data-uuid="${esc(account.uuid)}">${icon('shirt')} Сменить скин</button>` : ''}
                 <div class="skin-meta">
                     <span class="skin-name">
                         <strong>${esc(account?.username || 'Гость')}</strong>
@@ -768,6 +779,7 @@ function emptyHtml() {
             <p>Создайте первую сборку: выберите версию, добавьте моды и запускайте игру в один клик. Grove сам скачает всё нужное.</p>
             <div class="empty-actions">
                 <button class="btn primary large" type="button" data-action="new-instance">${icon('plus')} Создать сборку</button>
+                <button class="btn large" type="button" data-action="open-modpacks">${icon('grid')} Готовые сборки</button>
                 ${account ? '' : `<button class="btn large" type="button" data-action="open-accounts">${icon('user')} Войти в аккаунт</button>`}
             </div>
             <div class="empty-steps">
@@ -1490,6 +1502,7 @@ function openModal({ title, subtitle, body, footer, wide = false, onMount }) {
 }
 
 function closeModal() {
+    disposeSkinEditor();
     const root = $('#modalRoot');
     if (root) root.innerHTML = '';
     state.modal = null;
@@ -1538,6 +1551,7 @@ function accountRow(account) {
                 <span class="account-row-meta">${esc(ACCOUNT_KIND[account.type] || 'Аккаунт')}</span>
             </span>
         </button>
+        ${account.type === 'MICROSOFT' ? `<button class="mini-btn" type="button" data-action="edit-skin" data-uuid="${esc(account.uuid)}" title="Сменить скин">${icon('shirt')}</button>` : ''}
         <button class="mini-btn danger" type="button" data-action="remove-account" data-uuid="${esc(account.uuid)}" title="Удалить аккаунт">${icon('trash')}</button>
     </div>`;
 }
@@ -1734,6 +1748,19 @@ function openCreateModal() {
                     <input class="input" id="newHeight" type="number" min="480" max="4320" value="${settings.height}" aria-label="Высота">
                 </div>
             </div>
+            <div class="field span-2">
+                <label>Готовая сборка</label>
+                <div class="pack-import">
+                    <div class="pack-import-copy">
+                        <strong>Есть .mrpack?</strong>
+                        <span>Grove поставит загрузчик, моды и настройки из файла в отдельную папку.</span>
+                    </div>
+                    <div class="inline-row">
+                        <button class="btn small" type="button" data-action="open-modpacks">${icon('grid')} Готовые сборки</button>
+                        <button class="btn small" type="button" id="importPack">${icon('folder')} Импорт .mrpack</button>
+                    </div>
+                </div>
+            </div>
         </div>`,
         footer: `<button class="btn ghost" type="button" data-close-modal>Отмена</button>
             <button class="btn primary" type="button" id="createSubmit">${icon('plus')} Создать сборку</button>`
@@ -1805,6 +1832,7 @@ function openCreateModal() {
     });
 
     loadCreateVersions(modal, draft);
+    modal.querySelector('#importPack')?.addEventListener('click', () => importModpack(modal));
     modal.querySelector('#newName')?.focus();
 }
 
@@ -1934,6 +1962,7 @@ function openInstanceSettings() {
             </div>
         </div>`,
         footer: `<button class="btn danger" type="button" id="deleteInstance">${icon('trash')} Удалить сборку</button>
+            <button class="btn" type="button" id="exportPack">${icon('package')} Экспорт .mrpack</button>
             <span class="spacer"></span>
             <button class="btn ghost" type="button" data-close-modal>Отмена</button>
             <button class="btn primary" type="button" id="saveInstance">${icon('check')} Сохранить</button>`
@@ -1958,6 +1987,9 @@ function openInstanceSettings() {
             modalError(modal, error);
             button.disabled = false;
         }
+    });
+    modal.querySelector('#exportPack').addEventListener('click', () => {
+        exportModpack(instance, modal.querySelector('#exportPack'));
     });
     modal.querySelector('#deleteInstance').addEventListener('click', () => {
         closeModal();
@@ -2061,6 +2093,244 @@ function removeMod(fileName) {
         await loadInstalled();
         toast('Мод удалён');
     });
+}
+
+/* Modpacks */
+
+function openModpacks() {
+    const draft = {
+        query: '',
+        loader: '',
+        gameVersion: '',
+        results: [],
+        loading: false,
+        hasMore: false
+    };
+    const modal = openModal({
+        title: 'Готовые сборки',
+        subtitle: 'Сборки с Modrinth: Grove сам поставит загрузчик, моды и настройки.',
+        wide: true,
+        body: `<form id="packSearchForm">
+            <div class="search-row">
+                <div class="search-box">
+                    ${icon('search')}
+                    <input class="input" id="packQuery" placeholder="Например, Create, приключение или оптимизация" autocomplete="off">
+                </div>
+                <button class="btn" type="submit">${icon('search')} Искать</button>
+            </div>
+            <div class="pack-filters">
+                <select class="select" id="packLoader">
+                    <option value="">Любой загрузчик</option>
+                    ${LOADERS.filter(loader => loader.id !== 'vanilla').map(loader => `<option value="${loader.id}">${esc(loader.label)}</option>`).join('')}
+                </select>
+                <input class="input" id="packGameVersion" placeholder="Версия Minecraft, например 1.20.1" autocomplete="off">
+            </div>
+        </form>
+        <div id="packResults"></div>`,
+        footer: `<button class="btn ghost" type="button" data-close-modal>Закрыть</button>
+            <button class="btn" type="button" id="packImport">${icon('folder')} Импорт .mrpack</button>`
+    });
+    const results = modal.querySelector('#packResults');
+    results.addEventListener('click', event => {
+        const more = event.target.closest('[data-pack-more]');
+        if (more) {
+            loadPackResults(modal, draft, false);
+            return;
+        }
+        const card = event.target.closest('[data-pack]');
+        if (!card) return;
+        const project = draft.results.find(item => item.projectId === card.dataset.pack);
+        if (project) openModpackDetail(project);
+    });
+    modal.querySelector('#packSearchForm').addEventListener('submit', event => {
+        event.preventDefault();
+        draft.query = modal.querySelector('#packQuery').value.trim();
+        draft.loader = modal.querySelector('#packLoader').value;
+        draft.gameVersion = modal.querySelector('#packGameVersion').value.trim();
+        loadPackResults(modal, draft, true);
+    });
+    modal.querySelector('#packLoader').addEventListener('change', () => {
+        draft.loader = modal.querySelector('#packLoader').value;
+        loadPackResults(modal, draft, true);
+    });
+    modal.querySelector('#packImport').addEventListener('click', () => importModpack(modal));
+    loadPackResults(modal, draft, true);
+}
+
+async function loadPackResults(modal, draft, reset) {
+    if (draft.loading) return;
+    draft.loading = true;
+    if (reset) {
+        draft.results = [];
+        draft.hasMore = false;
+    }
+    renderPackResults(modal, draft);
+    try {
+        const result = await runTask('modpacks.search', {
+            query: draft.query,
+            loader: draft.loader,
+            gameVersion: draft.gameVersion,
+            limit: 18,
+            offset: reset ? 0 : draft.results.length
+        }, { label: 'Поиск сборок', silent: true });
+        if (state.modal !== modal) return;
+        const items = result.results || [];
+        draft.results = reset ? items : draft.results.concat(items);
+        draft.hasMore = items.length >= 18;
+        draft.loading = false;
+        renderPackResults(modal, draft);
+    } catch (error) {
+        draft.loading = false;
+        if (state.modal === modal) {
+            modalError(modal, error);
+            renderPackResults(modal, draft);
+        }
+    }
+}
+
+function renderPackResults(modal, draft) {
+    const root = modal.querySelector('#packResults');
+    if (!root) return;
+    if (draft.loading && !draft.results.length) {
+        root.innerHTML = `<div class="notice">${icon('search')}<span>Ищу сборки на Modrinth.</span></div>`;
+        return;
+    }
+    if (!draft.results.length) {
+        root.innerHTML = `<div class="empty" style="padding:42px 30px 38px">
+            <h1 style="font-size:24px">Ничего не нашлось</h1>
+            <p style="margin-top:8px">Попробуйте другой запрос или уберите фильтры.</p>
+        </div>`;
+        return;
+    }
+    root.innerHTML = `<div class="mod-grid">${draft.results.map(pack => `
+        <button class="mod-card pack-card" type="button" data-pack="${esc(pack.projectId)}">
+            <div class="mod-top">
+                ${modIcon(pack.iconUrl, pack.title)}
+                <div class="mod-copy">
+                    <span class="mod-title">${esc(pack.title)}</span>
+                    <span class="mod-author">${esc(pack.author || 'Автор не указан')}</span>
+                </div>
+            </div>
+            <div class="mod-desc">${esc(pack.description || 'Описание появится на странице сборки.')}</div>
+            <div class="mod-foot">${icon('download')} ${formatDownloads(pack.downloads)}<span class="spacer"></span><span class="pack-tag">Сборка</span></div>
+        </button>
+    `).join('')}</div>
+    ${draft.hasMore ? `<div class="empty-actions" style="justify-content:center;margin-top:18px"><button class="btn" type="button" data-pack-more>Показать ещё</button></div>` : ''}`;
+}
+
+async function openModpackDetail(project) {
+    const modal = openModal({
+        title: project.title || 'Сборка',
+        subtitle: 'Modrinth · сборка живёт в отдельной папке со своими модами и мирами.',
+        wide: true,
+        body: `<div class="project-hero">
+            ${modIcon(project.iconUrl, project.title || '?')}
+            <div>
+                <h3>${esc(project.title || 'Сборка')}</h3>
+                <p>${esc(project.description || 'Описание появится после загрузки страницы сборки.')}</p>
+            </div>
+        </div>
+        <div class="section-head" style="margin:4px 0 8px"><h2>Версии сборки</h2><span class="hint">Можно выбрать любую</span></div>
+        <div id="packVersionList"><div class="notice">${icon('search')}<span>Загружаю версии сборки.</span></div></div>`,
+        footer: `<button class="btn ghost" type="button" data-close-modal>Закрыть</button>`
+    });
+    try {
+        const result = await runTask('modpacks.versions', {
+            projectId: project.projectId
+        }, { label: 'Версии сборки', silent: true });
+        if (state.modal !== modal) return;
+        const versions = result.versions || [];
+        const list = modal.querySelector('#packVersionList');
+        if (!versions.length) {
+            list.innerHTML = `<div class="notice">${icon('alert')}<span>У этой сборки нет доступных версий.</span></div>`;
+            return;
+        }
+        list.innerHTML = `<div class="version-list">${versions.map(version => {
+            const meta = [
+                (version.gameVersions || []).slice(0, 2).join(', '),
+                (version.loaders || []).join(', '),
+                formatSize(version.fileSize)
+            ].filter(Boolean).join(' · ');
+            const name = version.name || version.versionNumber || 'Версия';
+            return `<div class="version-row-item">
+                <div class="copy">
+                    <strong>${esc(name)}</strong>
+                    <span>${esc(meta)}</span>
+                </div>
+                <button class="btn small primary" type="button" data-action="install-pack" data-version="${esc(version.id)}" data-name="${esc(name)}" data-instance="${esc(project.title || 'Сборка Modrinth')}">${icon('download')} Установить</button>
+            </div>`;
+        }).join('')}</div>`;
+    } catch (error) {
+        if (state.modal === modal) modalError(modal, error);
+    }
+}
+
+async function installModpack(versionId, name, button, instanceName) {
+    if (!versionId) return;
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner"></span> Ставлю';
+    try {
+        const result = await runTask('modpacks.install', {
+            versionId,
+            name: instanceName || name
+        }, { label: `Установка «${name}»` });
+        closeModal();
+        await refreshInstances();
+        if (result.id) {
+            state.settings.activeInstanceId = result.id;
+            renderAll();
+        }
+        go('dashboard');
+        toast(`Сборка «${result.name || name}» готова`);
+    } catch (error) {
+        toastError(error);
+        button.disabled = false;
+        button.innerHTML = `${icon('download')} Установить`;
+    }
+}
+
+async function importModpack(modal) {
+    let picked;
+    try {
+        picked = await call('modpacks.choose');
+    } catch (error) {
+        if (state.modal === modal) modalError(modal, error);
+        return;
+    }
+    if (!picked?.path) return;
+    closeModal();
+    try {
+        const result = await runTask('modpacks.import', {
+            path: picked.path
+        }, { label: 'Импорт сборки' });
+        await refreshInstances();
+        if (result.id) {
+            state.settings.activeInstanceId = result.id;
+            renderAll();
+        }
+        go('dashboard');
+        toast(`Сборка «${result.name || picked.name || 'Импорт'}» готова`);
+    } catch (error) {
+        toastError(error);
+    }
+}
+
+async function exportModpack(instance, button) {
+    if (!instance) return;
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner"></span> Сохраняю';
+    try {
+        const result = await runTask('modpacks.export', {
+            id: instance.id
+        }, { label: 'Экспорт сборки' });
+        if (!result.cancelled) {
+            toast(`Сборка сохранена: ${result.name || '.mrpack'}`);
+        }
+    } catch (error) {
+        toastError(error);
+    }
+    button.disabled = false;
+    button.innerHTML = `${icon('package')} Экспорт .mrpack`;
 }
 
 /* Events */
@@ -2228,6 +2498,15 @@ document.addEventListener('click', async event => {
                 break;
             case 'new-instance':
                 openCreateModal();
+                break;
+            case 'open-modpacks':
+                openModpacks();
+                break;
+            case 'install-pack':
+                await installModpack(element.dataset.version, element.dataset.name, element, element.dataset.instance);
+                break;
+            case 'edit-skin':
+                openSkinEditor(element.dataset.uuid);
                 break;
             case 'open-accounts':
                 openAccounts();
@@ -2402,14 +2681,224 @@ function buildSkinViewer(canvas, width, height, source, key, account) {
     }
 }
 
+/* Skin editor */
+
+function disposeSkinEditor() {
+    const editor = state.skinEditor;
+    if (editor?.raf) cancelAnimationFrame(editor.raf);
+    try {
+        editor?.controls?.dispose?.();
+    } catch (ignored) {
+        // Orbit controls can already be gone with a lost WebGL context.
+    }
+    try {
+        editor?.viewer?.dispose?.();
+    } catch (ignored) {
+        // Disposing is best effort; the canvas is removed with the modal.
+    }
+    state.skinEditor = { viewer: null, controls: null, raf: 0, modal: null, source: null, model: 'classic' };
+}
+
+function openSkinEditor(uuid) {
+    const account = state.accounts.find(item => item.uuid === uuid) || activeAccount();
+    if (!account) {
+        openAccounts();
+        return;
+    }
+    if (account.type !== 'MICROSOFT') {
+        toast('Скин меняется только у аккаунта Microsoft', 'error', 'Ely.by и офлайн-аккаунты делают это на своём сервере.');
+        return;
+    }
+    const draft = {
+        path: null,
+        name: null,
+        dataUrl: null,
+        variant: account.skinModel === 'slim' ? 'slim' : 'classic',
+        source: skinSource(account),
+        dirty: false
+    };
+    const modal = openModal({
+        title: 'Скин',
+        subtitle: `Профиль ${account.username}. Файл отправится прямо в Minecraft.`,
+        wide: true,
+        body: `<div class="skin-editor">
+            <div class="skin-editor-preview"><canvas id="skinEditorCanvas"></canvas></div>
+            <div class="skin-editor-form">
+                <div class="field">
+                    <label>Модель</label>
+                    <div class="segmented" id="skinModelChoice">
+                        <button type="button" class="${draft.variant === 'classic' ? 'active' : ''}" data-model="classic">Classic</button>
+                        <button type="button" class="${draft.variant === 'slim' ? 'active' : ''}" data-model="slim">Slim</button>
+                    </div>
+                    <span class="help">Classic — широкие руки, Slim — тонкие, как у Alex.</span>
+                </div>
+                <div class="field">
+                    <label>Файл скина</label>
+                    <div class="skin-file" id="skinFileName">Текущий скин профиля</div>
+                    <button class="btn small" type="button" id="skinChoose">${icon('folder')} Выбрать PNG</button>
+                    <span class="help">PNG 64×64 или 64×32, не больше 64 КБ.</span>
+                </div>
+                <div class="notice">${icon('alert')}<span>Скин появится в игре после следующего входа. На серверах со своим скином может действовать их правило.</span></div>
+            </div>
+        </div>`,
+        footer: `<button class="btn danger" type="button" id="skinReset">${icon('trash')} Сбросить</button>
+            <span class="spacer"></span>
+            <button class="btn ghost" type="button" data-close-modal>Отмена</button>
+            <button class="btn primary" type="button" id="skinApply" disabled>${icon('check')} Применить</button>`
+    });
+    mountSkinEditorPreview(modal, draft.source, draft.variant);
+
+    const apply = modal.querySelector('#skinApply');
+    const choose = modal.querySelector('#skinChoose');
+    const reset = modal.querySelector('#skinReset');
+    const fileName = modal.querySelector('#skinFileName');
+
+    modal.querySelector('#skinModelChoice').addEventListener('click', event => {
+        const button = event.target.closest('[data-model]');
+        if (!button || button.dataset.model === draft.variant) return;
+        draft.variant = button.dataset.model;
+        modal.querySelectorAll('#skinModelChoice button').forEach(item => {
+            item.classList.toggle('active', item === button);
+        });
+        reloadSkinEditor(draft.source, draft.variant);
+    });
+
+    choose.addEventListener('click', async () => {
+        choose.disabled = true;
+        choose.innerHTML = '<span class="spinner"></span> Открываю';
+        try {
+            const picked = await call('skins.choose');
+            if (!picked?.path) return;
+            draft.path = picked.path;
+            draft.name = picked.name;
+            draft.dataUrl = picked.dataUrl;
+            draft.source = picked.dataUrl;
+            draft.dirty = true;
+            fileName.textContent = `${picked.name} · ${picked.width}×${picked.height}`;
+            apply.disabled = false;
+            reloadSkinEditor(draft.source, draft.variant);
+        } catch (error) {
+            modalError(modal, error);
+        } finally {
+            choose.disabled = false;
+            choose.innerHTML = `${icon('folder')} Выбрать PNG`;
+        }
+    });
+
+    apply.addEventListener('click', async () => {
+        if (!draft.path) return;
+        apply.disabled = true;
+        apply.innerHTML = '<span class="spinner"></span> Отправляю';
+        try {
+            await runTask('skins.upload', {
+                uuid: account.uuid,
+                path: draft.path,
+                variant: draft.variant
+            }, { label: 'Смена скина' });
+            closeModal();
+            await refreshAccounts();
+            toast('Скин обновлён');
+        } catch (error) {
+            modalError(modal, error);
+            apply.disabled = false;
+            apply.innerHTML = `${icon('check')} Применить`;
+        }
+    });
+
+    reset.addEventListener('click', async () => {
+        reset.disabled = true;
+        reset.innerHTML = '<span class="spinner"></span> Сбрасываю';
+        try {
+            await runTask('skins.reset', { uuid: account.uuid }, { label: 'Сброс скина' });
+            closeModal();
+            await refreshAccounts();
+            toast('Скин сброшен');
+        } catch (error) {
+            modalError(modal, error);
+            reset.disabled = false;
+            reset.innerHTML = `${icon('trash')} Сбросить`;
+        }
+    });
+}
+
+function mountSkinEditorPreview(modal, source, model) {
+    disposeSkinEditor();
+    const canvas = modal.querySelector('#skinEditorCanvas');
+    if (!canvas || !window.skinview3d) return;
+    const stage = canvas.parentElement;
+    const width = Math.max(220, stage.clientWidth || 280);
+    const height = Math.max(280, stage.clientHeight || 320);
+    const probe = new Image();
+    probe.onload = () => {
+        if (state.modal !== modal || !canvas.isConnected) return;
+        try {
+            const viewer = new skinview3d.SkinViewer({
+                canvas,
+                width,
+                height,
+                skin: source,
+                model
+            });
+            viewer.background = null;
+            const controls = skinview3d.createOrbitControls(viewer);
+            controls.enableZoom = false;
+            controls.enablePan = false;
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 0.8;
+            const tick = () => {
+                if (state.skinEditor.viewer !== viewer) return;
+                controls.update();
+                state.skinEditor.raf = requestAnimationFrame(tick);
+            };
+            state.skinEditor = { viewer, controls, raf: 0, modal, source, model };
+            state.skinEditor.raf = requestAnimationFrame(tick);
+        } catch (error) {
+            console.warn('Skin editor could not start', error);
+        }
+    };
+    probe.onerror = () => {
+        if (state.modal === modal && source !== 'assets/steve.png') {
+            mountSkinEditorPreview(modal, 'assets/steve.png', model);
+        }
+    };
+    probe.src = source;
+}
+
+function reloadSkinEditor(source, model) {
+    const viewer = state.skinEditor.viewer;
+    if (!viewer) {
+        const modal = state.modal;
+        if (modal) mountSkinEditorPreview(modal, source, model);
+        return;
+    }
+    state.skinEditor.source = source;
+    state.skinEditor.model = model;
+    try {
+        const loading = viewer.loadSkin(source, model);
+        if (loading?.catch) loading.catch(() => {});
+    } catch (error) {
+        console.warn('Skin preview could not load the file', error);
+    }
+}
+
 window.addEventListener('resize', () => {
     const canvas = document.getElementById('skinCanvas');
-    if (!canvas || !state.skin.viewer) return;
-    const stage = canvas.parentElement;
-    try {
-        state.skin.viewer.setSize(Math.max(260, stage.clientWidth), Math.max(320, stage.clientHeight));
-    } catch (ignored) {
-        // Resizing is cosmetic; the next render rebuilds the viewer.
+    if (canvas && state.skin.viewer) {
+        const stage = canvas.parentElement;
+        try {
+            state.skin.viewer.setSize(Math.max(260, stage.clientWidth), Math.max(320, stage.clientHeight));
+        } catch (ignored) {
+            // Resizing is cosmetic; the next render rebuilds the viewer.
+        }
+    }
+    const editorCanvas = document.getElementById('skinEditorCanvas');
+    if (editorCanvas && state.skinEditor.viewer) {
+        const stage = editorCanvas.parentElement;
+        try {
+            state.skinEditor.viewer.setSize(Math.max(220, stage.clientWidth), Math.max(280, stage.clientHeight));
+        } catch (ignored) {
+            // The modal can be closing while the window resizes.
+        }
     }
 });
 

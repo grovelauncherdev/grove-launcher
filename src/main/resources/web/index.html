@@ -41,6 +41,7 @@
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-memory" viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="8" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M7 8V6M12 8V6M17 8V6M7 18v-2M12 18v-2M17 18v-2M3.5 12h17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-shirt" viewBox="0 0 24 24"><path d="m8.5 4-4 2.4L6 10l2.5-1.2V20h7V8.8L18 10l1.5-3.6-4-2.4a3.5 3.5 0 0 1-7 0Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
 </svg>
 
 <div class="shell" id="shell" aria-busy="true">
@@ -71,6 +72,10 @@
         </div>
 
         <div class="rail-foot">
+            <button class="rail-link" type="button" data-action="open-modpacks">
+                <svg class="icon"><use href="#i-grid"></use></svg>
+                <span>Готовые сборки</span>
+            </button>
             <button class="rail-link" type="button" data-action="go" data-view="settings">
                 <svg class="icon"><use href="#i-settings"></use></svg>
                 <span>Настройки</span>

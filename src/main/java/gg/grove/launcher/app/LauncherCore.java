@@ -26,7 +26,9 @@ import gg.grove.launcher.game.loader.QuiltService;
 import gg.grove.launcher.game.settings.SettingsStore;
 import gg.grove.launcher.game.version.MinecraftRepository;
 import gg.grove.launcher.mods.ModService;
+import gg.grove.launcher.mods.ModpackService;
 import gg.grove.launcher.mods.ModrinthClient;
+import gg.grove.launcher.skins.SkinService;
 import gg.grove.launcher.update.UpdateService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +72,8 @@ public final class LauncherCore implements AutoCloseable {
     private final GameManager games;
     private final ModrinthClient modrinth;
     private final ModService mods;
+    private final ModpackService modpacks;
+    private final SkinService skins;
     private final UpdateService updates;
 
     public LauncherCore(AppPaths paths) throws IOException {
@@ -110,6 +114,8 @@ public final class LauncherCore implements AutoCloseable {
                 gameLauncher, crashAnalyzer, io);
         this.modrinth = new ModrinthClient(http, mapper, io);
         this.mods = new ModService(paths, instances, modrinth, downloader, mapper, io);
+        this.modpacks = new ModpackService(paths, downloader, mapper);
+        this.skins = new SkinService(httpClient, mapper, auth, io, UserAgent.value());
         this.updates = new UpdateService(http, mapper, io, UserAgent.VERSION);
         log.info("Grove {} is ready at {}", UserAgent.VERSION, paths.root());
     }
@@ -172,6 +178,14 @@ public final class LauncherCore implements AutoCloseable {
 
     public ModService mods() {
         return mods;
+    }
+
+    public ModpackService modpacks() {
+        return modpacks;
+    }
+
+    public SkinService skins() {
+        return skins;
     }
 
     public ModrinthClient modrinth() {

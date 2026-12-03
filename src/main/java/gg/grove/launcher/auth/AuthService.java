@@ -141,6 +141,16 @@ public final class AuthService implements AutoCloseable {
         store.setActive(accountId);
     }
 
+    /**
+     * Stores a fresh skin or cape URL after the profile API changes it. The
+     * account list is rewritten through the vault, just like a token refresh.
+     */
+    public MinecraftSession updateProfile(UUID accountId, GameProfile profile) {
+        MinecraftSession session = store.find(accountId).orElseThrow(AuthService::notFound);
+        MinecraftSession updated = session.withProfile(profile);
+        return store.upsert(updated, false);
+    }
+
     public CompletableFuture<Void> signOut(UUID accountId) {
         MinecraftSession session = store.find(accountId).orElse(null);
         if (session == null) {
