@@ -162,6 +162,99 @@ namespace GroveSetup
         public static bool DesktopShortcut = true;
     }
 
+    internal static class EmbeddedPayload
+    {
+        private const int FooterSize = 48;
+        private const string Magic = "GRVPAY01";
+
+        public static bool TryRead(out long offset, out long length, out string hash)
+        {
+            offset = 0;
+            length = 0;
+            hash = null;
+
+            string self = Assembly.GetExecutingAssembly().Location;
+            using (FileStream stream = File.OpenRead(self))
+            {
+                if (stream.Length < FooterSize)
+                {
+                    return false;
+                }
+
+                stream.Seek(-FooterSize, SeekOrigin.End);
+                byte[] footer = new byte[FooterSize];
+                ReadExactly(stream, footer, 0, FooterSize);
+
+                string magic = Encoding.ASCII.GetString(footer, 40, 8);
+                if (!string.Equals(magic, Magic, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                length = BitConverter.ToInt64(footer, 0);
+                if (length <= 0 || length > stream.Length - FooterSize)
+                {
+                    return false;
+                }
+
+                offset = stream.Length - FooterSize - length;
+
+                StringBuilder builder = new StringBuilder(64);
+                for (int index = 8; index < 40; index++)
+                {
+                    builder.Append(footer[index].ToString("x2"));
+                }
+                hash = builder.ToString();
+                return true;
+            }
+        }
+
+        public static void CopyTo(string destination, long offset, long length,
+            IProgress<ProgressInfo> progress, CancellationToken token)
+        {
+            string self = Assembly.GetExecutingAssembly().Location;
+            using (FileStream input = File.OpenRead(self))
+            using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write,
+                FileShare.None, 81920, true))
+            {
+                input.Seek(offset, SeekOrigin.Begin);
+                byte[] buffer = new byte[81920];
+                long done = 0;
+
+                while (done < length)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int want = (int)Math.Min(buffer.Length, length - done);
+                    int read = input.Read(buffer, 0, want);
+                    if (read <= 0)
+                    {
+                        throw new EndOfStreamException("Встроенный архив повреждён.");
+                    }
+                    output.Write(buffer, 0, read);
+                    done += read;
+                    if (progress != null)
+                    {
+                        progress.Report(new ProgressInfo(done, length, "Подготовка Grove..."));
+                    }
+                }
+            }
+        }
+
+        private static void ReadExactly(Stream stream, byte[] buffer, int offset, int count)
+        {
+            int done = 0;
+            while (done < count)
+            {
+                int read = stream.Read(buffer, offset + done, count - done);
+                if (read <= 0)
+                {
+                    throw new EndOfStreamException();
+                }
+                done += read;
+            }
+        }
+    }
+
     internal static class Installer
     {
         private static readonly string[] AppEntries =
@@ -244,18 +337,32 @@ namespace GroveSetup
             Directory.CreateDirectory(temp);
             string zip = Path.Combine(temp, "Grove-win-x64.zip");
 
+            long embeddedOffset;
+            long embeddedLength;
+            string embeddedHash;
+            bool embedded = EmbeddedPayload.TryRead(out embeddedOffset, out embeddedLength, out embeddedHash);
+
             try
             {
-                Report(progress, 0, BuildInfo.PayloadSize, "Скачивание Grove...");
-                Download(zip, progress, token);
+                if (embedded)
+                {
+                    Report(progress, 0, embeddedLength, "Подготовка Grove...");
+                    EmbeddedPayload.CopyTo(zip, embeddedOffset, embeddedLength, progress, token);
+                }
+                else
+                {
+                    Report(progress, 0, BuildInfo.PayloadSize, "Скачивание Grove...");
+                    Download(zip, progress, token);
+                }
                 token.ThrowIfCancellationRequested();
 
                 Report(progress, 1, 1, "Проверка файлов...");
+                string expected = embedded ? embeddedHash : BuildInfo.PayloadSha256;
                 string hash = Sha256(zip);
-                if (!string.Equals(hash, BuildInfo.PayloadSha256, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidDataException(
-                        "Скачанный файл повреждён: контрольная сумма не совпала. Попробуйте ещё раз.");
+                        "Файл приложения повреждён: контрольная сумма не совпала. Попробуйте ещё раз.");
                 }
 
                 token.ThrowIfCancellationRequested();
@@ -271,7 +378,14 @@ namespace GroveSetup
                 string uninstaller = Path.Combine(dir, "Uninstall.exe");
                 if (!string.Equals(self, uninstaller, StringComparison.OrdinalIgnoreCase))
                 {
-                    File.Copy(self, uninstaller, true);
+                    if (embedded)
+                    {
+                        CopySelfWithoutPayload(uninstaller, embeddedOffset);
+                    }
+                    else
+                    {
+                        File.Copy(self, uninstaller, true);
+                    }
                 }
 
                 Report(progress, 1, 1, "Готово");
@@ -410,6 +524,28 @@ namespace GroveSetup
             }
 
             Directory.CreateDirectory(dir);
+        }
+
+        private static void CopySelfWithoutPayload(string destination, long length)
+        {
+            string self = Assembly.GetExecutingAssembly().Location;
+            using (FileStream input = File.OpenRead(self))
+            using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write,
+                FileShare.None))
+            {
+                byte[] buffer = new byte[81920];
+                long remaining = length;
+                while (remaining > 0)
+                {
+                    int read = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                    if (read <= 0)
+                    {
+                        throw new EndOfStreamException("Не удалось подготовить удалятор.");
+                    }
+                    output.Write(buffer, 0, read);
+                    remaining -= read;
+                }
+            }
         }
     }
 

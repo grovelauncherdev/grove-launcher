@@ -102,9 +102,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.
 Без `-SkipBuild` скрипт сначала вызовет `package-windows.ps1`. Результат:
 
 - `build\release\Grove-win-x64.zip` — архив приложения;
-- `build\release\GroveSetup-0.1.0.exe` — установщик.
+- `build\release\GroveSetup-0.1.0.exe` — веб-установщик (~0.4 МБ), скачивает архив;
+- `build\release\GroveSetup-0.1.0-offline.exe` — офлайн-установщик (~203 МБ), архив уже внутри.
 
-Опубликуйте оба файла в релизе:
+Опубликуйте файлы в релизе:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.1.0

@@ -1,6 +1,6 @@
 param(
     [string]$Version = "0.1.0",
-    [string]$Notes = "",
+    [string]$NotesFile = "",
     [string]$GhPath = "gh",
     [string]$GitPath = "",
     [switch]$Draft,
@@ -13,9 +13,11 @@ $root = Split-Path -Parent $PSScriptRoot
 if ($GitPath) {
     $env:Path = (Split-Path -Parent $GitPath) + ";" + $env:Path
 }
+
 $out = Join-Path $root "build\release"
 $setup = Join-Path $out "GroveSetup-$Version.exe"
 $zip = Join-Path $out "Grove-win-x64.zip"
+$offline = Join-Path $out "GroveSetup-$Version-offline.exe"
 
 foreach ($file in @($setup, $zip)) {
     if (-not (Test-Path $file)) {
@@ -23,18 +25,16 @@ foreach ($file in @($setup, $zip)) {
     }
 }
 
-if (-not $Notes) {
-    $Notes = @"
-Grove $Version
+$assets = @($setup, $zip)
+if (Test-Path $offline) {
+    $assets += $offline
+}
 
-- Лаунчер Minecraft: Java Edition
-- Аккаунты Microsoft, Ely.by и офлайн
-- Сборки Fabric, Quilt, Forge и NeoForge
-- Моды с Modrinth и логи запуска
-- Восемь тем и свой акцент
-
-Установщик скачает приложение и поставит его в %LOCALAPPDATA%\Programs\Grove.
-"@
+if (-not $NotesFile) {
+    $NotesFile = Join-Path $root "packaging\release-notes.md"
+}
+if (-not (Test-Path $NotesFile)) {
+    throw "Release notes not found: $NotesFile"
 }
 
 $tag = "v$Version"
@@ -48,12 +48,12 @@ try {
 
 if ($exists) {
     Write-Host "Release $tag already exists, uploading assets ..."
-    & $GhPath release upload $tag $setup $zip --clobber
+    & $GhPath release upload $tag @assets --clobber
+    & $GhPath release edit $tag --notes-file $NotesFile
 } else {
-    $arguments = @(
-        "release", "create", $tag, $setup, $zip,
+    $arguments = @("release", "create", $tag) + $assets + @(
         "--title", "Grove $Version",
-        "--notes", $Notes
+        "--notes-file", $NotesFile
     )
     if ($Draft) {
         $arguments += "--draft"

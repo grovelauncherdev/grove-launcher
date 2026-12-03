@@ -60,7 +60,8 @@ public final class UpdateService {
                     for (JsonNode asset : assets) {
                         String name = asset.path("name").asText("");
                         String lower = name.toLowerCase(Locale.ROOT);
-                        if (lower.endsWith(".exe") || lower.endsWith(".msi")) {
+                        if ((lower.endsWith(".exe") || lower.endsWith(".msi"))
+                                && !lower.contains("offline")) {
                             download = asset.path("browser_download_url").asText(null);
                             assetName = name;
                             break;

@@ -123,6 +123,7 @@ namespace GroveSetup
         "/target:winexe",
         "/platform:anycpu",
         "/optimize+",
+        "/codepage:65001",
         "/out:$exe",
         "/win32icon:$icon",
         "/win32manifest:$manifest"
@@ -142,10 +143,39 @@ namespace GroveSetup
         throw "csc failed."
     }
 
+    $offline = Join-Path $OutDir "GroveSetup-$Version-offline.exe"
+    $footer = New-Object byte[] 48
+    [BitConverter]::GetBytes([int64]$size).CopyTo($footer, 0)
+    $hashBytes = New-Object byte[] 32
+    for ($index = 0; $index -lt 32; $index++) {
+        $hashBytes[$index] = [Convert]::ToByte($hash.Substring($index * 2, 2), 16)
+    }
+    $hashBytes.CopyTo($footer, 8)
+    [System.Text.Encoding]::ASCII.GetBytes("GRVPAY01").CopyTo($footer, 40)
+
+    if (Test-Path $offline) {
+        Remove-Item $offline -Force
+    }
+    $output = [System.IO.File]::Create($offline)
+    try {
+        foreach ($part in @($exe, $zip)) {
+            $input = [System.IO.File]::OpenRead($part)
+            try {
+                $input.CopyTo($output)
+            } finally {
+                $input.Dispose()
+            }
+        }
+        $output.Write($footer, 0, $footer.Length)
+    } finally {
+        $output.Dispose()
+    }
+
     Write-Host ""
     Write-Host ("Payload: {0} ({1:N1} MB)" -f $zip, ($size / 1MB))
     Write-Host ("SHA-256: {0}" -f $hash)
     Write-Host ("Setup:   {0} ({1:N0} KB)" -f $exe, ((Get-Item $exe).Length / 1KB))
+    Write-Host ("Offline: {0} ({1:N1} MB)" -f $offline, ((Get-Item $offline).Length / 1MB))
 } finally {
     Pop-Location
 }
