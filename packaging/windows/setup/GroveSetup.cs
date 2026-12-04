@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -359,6 +360,14 @@ namespace GroveSetup
                 Report(progress, 1, 1, "Проверка файлов...");
                 string expected = embedded ? embeddedHash : BuildInfo.PayloadSha256;
                 string hash = Sha256(zip);
+                if (!embedded && !string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Write("Payload hash mismatch, downloading again");
+                    File.Delete(zip);
+                    Report(progress, 0, BuildInfo.PayloadSize, "Файл повреждён. Скачиваем заново...");
+                    Download(zip, progress, token);
+                    hash = Sha256(zip);
+                }
                 if (!string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidDataException(
@@ -411,36 +420,179 @@ namespace GroveSetup
             }
         }
 
+        private const int DownloadAttempts = 8;
+        private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
+
         private static void Download(string destination, IProgress<ProgressInfo> progress, CancellationToken token)
         {
-            using (HttpClient http = new HttpClient())
+            long expected = BuildInfo.PayloadSize;
+            Exception last = null;
+
+            for (int attempt = 1; attempt <= DownloadAttempts; attempt++)
             {
-                http.Timeout = TimeSpan.FromMinutes(30);
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("GroveSetup/" + BuildInfo.Version);
+                token.ThrowIfCancellationRequested();
 
-                using (HttpResponseMessage response = http
-                    .GetAsync(BuildInfo.PayloadUrl, HttpCompletionOption.ResponseHeadersRead, token)
-                    .GetAwaiter().GetResult())
+                long have = File.Exists(destination) ? new FileInfo(destination).Length : 0;
+                if (have > expected)
                 {
-                    response.EnsureSuccessStatusCode();
-                    long total = response.Content.Headers.ContentLength ?? BuildInfo.PayloadSize;
+                    TryDelete(destination);
+                    have = 0;
+                }
+                if (have == expected)
+                {
+                    Log.Write("Download already complete: " + have + " bytes");
+                    Report(progress, have, expected, "Скачивание Grove...");
+                    return;
+                }
 
-                    using (Stream input = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
-                    using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write,
-                        FileShare.None, 81920, true))
+                if (attempt > 1)
+                {
+                    int delay = Math.Min(15, 1 << (attempt - 2));
+                    int percent = expected > 0 ? (int)(have * 100 / expected) : 0;
+                    Log.Write("Download retry " + attempt + "/" + DownloadAttempts + " after " + delay +
+                        "s at " + have + " bytes (" + percent + "%)");
+                    Report(progress, have, expected, "Скачивание прервалось на " + percent +
+                        "%. Повторная попытка " + attempt + " из " + DownloadAttempts + "...");
+                    if (token.WaitHandle.WaitOne(TimeSpan.FromSeconds(delay)))
                     {
-                        byte[] buffer = new byte[81920];
-                        long done = 0;
-                        int read;
-                        while ((read = input.ReadAsync(buffer, 0, buffer.Length, token)
-                            .GetAwaiter().GetResult()) > 0)
-                        {
-                            output.Write(buffer, 0, read);
-                            done += read;
-                            Report(progress, done, total, "Скачивание Grove...");
-                        }
+                        token.ThrowIfCancellationRequested();
                     }
                 }
+
+                try
+                {
+                    DownloadAttempt(destination, have, expected, progress, token);
+                    long size = new FileInfo(destination).Length;
+                    if (size != expected)
+                    {
+                        throw new IOException("Загружено " + size + " из " + expected + " байт.");
+                    }
+                    Log.Write("Downloaded " + size + " bytes in attempt " + attempt);
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    last = new TimeoutException("Сервер перестал присылать данные.");
+                    Log.Write("Download attempt " + attempt + " timed out");
+                }
+                catch (IOException ex)
+                {
+                    last = ex;
+                    Log.Write("Download attempt " + attempt + " failed: " + ex.Message);
+                }
+                catch (HttpRequestException ex)
+                {
+                    last = ex;
+                    Log.Write("Download attempt " + attempt + " failed: " + ex.Message);
+                }
+                catch (WebException ex)
+                {
+                    last = ex;
+                    Log.Write("Download attempt " + attempt + " failed: " + ex.Message);
+                }
+            }
+
+            throw new IOException(
+                "Не удалось скачать файл приложения за " + DownloadAttempts +
+                " попыток. Проверьте подключение к интернету и запустите установку ещё раз. " +
+                "Если соединение нестабильно, скачайте офлайн-установщик со страницы релиза." +
+                (last == null ? string.Empty : "\n\nПоследняя ошибка: " + last.Message), last);
+        }
+
+        private static void DownloadAttempt(string destination, long have, long expected,
+            IProgress<ProgressInfo> progress, CancellationToken token)
+        {
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(BuildInfo.PayloadUrl);
+            request.UserAgent = "GroveSetup/" + BuildInfo.Version;
+            request.Timeout = (int)ConnectTimeout.TotalMilliseconds;
+            request.ReadWriteTimeout = (int)StallTimeout.TotalMilliseconds;
+            request.AllowAutoRedirect = true;
+            request.KeepAlive = false;
+            if (have > 0)
+            {
+                request.AddRange(have);
+            }
+
+            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+            {
+                if (response.StatusCode != HttpStatusCode.OK &&
+                    response.StatusCode != HttpStatusCode.PartialContent)
+                {
+                    throw new IOException("Сервер вернул ошибку " + (int)response.StatusCode +
+                        " " + response.StatusDescription + ".");
+                }
+
+                bool resumed = response.StatusCode == HttpStatusCode.PartialContent;
+                if (resumed)
+                {
+                    string contentRange = response.Headers["Content-Range"];
+                    ContentRangeHeaderValue range = null;
+                    if (!string.IsNullOrEmpty(contentRange))
+                    {
+                        ContentRangeHeaderValue.TryParse(contentRange, out range);
+                    }
+                    if (range == null || !range.From.HasValue || range.From.Value != have)
+                    {
+                        TryDelete(destination);
+                        throw new IOException("Сервер вернул неверный диапазон файла. Начинаем заново.");
+                    }
+                }
+
+                long done = resumed ? have : 0;
+                FileMode mode = resumed ? FileMode.Append : FileMode.Create;
+                long contentLength = response.ContentLength;
+                Log.Write("Response " + (int)response.StatusCode + " at " + have + " bytes, length " +
+                    contentLength + (resumed ? ", resuming" : ", restarting"));
+                if (contentLength > 0 && done + contentLength != expected)
+                {
+                    Log.Write("Content-Length " + contentLength + " at " + done +
+                        " differs from expected " + expected);
+                }
+
+                Report(progress, done, expected, "Скачивание Grove...");
+
+                using (Stream input = response.GetResponseStream())
+                using (FileStream output = new FileStream(destination, mode, FileAccess.Write,
+                    FileShare.None, 81920, true))
+                {
+                    byte[] buffer = new byte[81920];
+
+                    while (done < expected)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int want = (int)Math.Min(buffer.Length, expected - done);
+                        int read = input.Read(buffer, 0, want);
+                        if (read <= 0)
+                        {
+                            throw new IOException("Поток завершился на " + done +
+                                " из " + expected + " байт.");
+                        }
+
+                        output.Write(buffer, 0, read);
+                        done += read;
+                        Report(progress, done, expected, "Скачивание Grove...");
+                    }
+                }
+            }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Could not delete " + path + ": " + ex.Message);
             }
         }
 
