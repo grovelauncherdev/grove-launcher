@@ -412,6 +412,43 @@ a:hover {
     text-overflow: ellipsis;
 }
 
+.account-kind.has-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.account-kind .platform-badge {
+    width: 13px;
+    height: 13px;
+}
+
+.platform-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    border-radius: 4px;
+    color: var(--muted);
+    vertical-align: -2px;
+}
+
+.platform-badge svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.platform-badge.ely {
+    color: #207e5c;
+}
+
+.platform-badge.offline {
+    color: var(--muted);
+}
+
 .account-chevron {
     width: 15px;
     height: 15px;
@@ -716,6 +753,17 @@ a:hover {
     width: 15px;
     height: 15px;
     color: var(--muted);
+}
+
+#topAccountName {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+#topAccountName .platform-badge {
+    width: 14px;
+    height: 14px;
 }
 
 .view {
@@ -1132,22 +1180,6 @@ a:hover {
     pointer-events: none;
 }
 
-.skin-name {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-}
-
-.skin-name strong {
-    font-size: 13px;
-    font-weight: 700;
-}
-
-.skin-name span {
-    font-size: 11px;
-    color: var(--muted);
-}
-
 .skin-badge {
     font-size: 10px;
     letter-spacing: .1em;
@@ -1159,6 +1191,43 @@ a:hover {
     background: color-mix(in srgb, var(--bg) 55%, transparent);
 }
 
+.skin-nametag {
+    position: absolute;
+    top: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: calc(100% - 104px);
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 62%, transparent);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .16);
+    pointer-events: none;
+}
+
+.skin-nametag-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: .01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.skin-nametag .platform-badge {
+    width: 17px;
+    height: 17px;
+}
+
+.skin-nametag.is-guest {
+    color: var(--muted);
+}
+
 .skin-edit {
     position: absolute;
     top: 14px;
@@ -1166,9 +1235,11 @@ a:hover {
     z-index: 2;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    height: 32px;
-    padding: 0 12px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: color-mix(in srgb, var(--bg) 55%, transparent);
@@ -1177,6 +1248,18 @@ a:hover {
     font-size: 11.5px;
     font-weight: 650;
     transition: background .18s, color .18s, border-color .18s;
+}
+
+.skin-edit-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 .skin-edit:hover {
@@ -1441,6 +1524,53 @@ a:hover {
 }
 
 /* Mods */
+
+.content-kinds {
+    display: flex;
+    gap: 4px;
+    width: fit-content;
+    max-width: 100%;
+    margin-bottom: 16px;
+    padding: 4px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.content-kinds::-webkit-scrollbar {
+    display: none;
+}
+
+.kind-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 650;
+    white-space: nowrap;
+    transition: background .18s, color .18s, box-shadow .18s;
+}
+
+.kind-tab .icon {
+    width: 15px;
+    height: 15px;
+}
+
+.kind-tab:hover {
+    color: var(--text);
+}
+
+.kind-tab.active {
+    color: var(--text);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+}
 
 .tabs {
     display: inline-flex;
@@ -2673,11 +2803,6 @@ input[type="range"]::-webkit-slider-thumb {
     gap: 7px;
 }
 
-.account-row-meta {
-    font-size: 11px;
-    color: var(--muted);
-}
-
 .auth-options {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -2857,6 +2982,39 @@ input[type="range"]::-webkit-slider-thumb {
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+}
+
+.datapack-target {
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+}
+
+.datapack-target .field {
+    flex: 0 0 280px;
+    max-width: 100%;
+}
+
+.datapack-target .hint {
+    flex: 1;
+    padding-bottom: 2px;
+    line-height: 1.45;
+}
+
+@media (max-width: 620px) {
+    .datapack-target {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .datapack-target .field {
+        flex: none;
+    }
 }
 
 .version-list {

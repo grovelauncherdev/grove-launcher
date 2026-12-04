@@ -15,6 +15,7 @@ const state = {
     mods: {
         instanceId: null,
         tab: 'search',
+        type: 'mod',
         query: '',
         results: [],
         installed: [],
@@ -44,10 +45,85 @@ const LOADERS = [
     { id: 'neoforge', label: 'NeoForge' }
 ];
 
-const ACCOUNT_KIND = {
-    MICROSOFT: 'Microsoft',
-    ELY_BY: 'Ely.by',
-    OFFLINE: 'Офлайн'
+const CONTENT_TYPES = [
+    {
+        id: 'mod',
+        label: 'Моды',
+        singular: 'мод',
+        genitive: 'мода',
+        folder: 'mods',
+        icon: 'package',
+        placeholder: 'Например, Sodium, JEI или Create',
+        searchHint: 'Подбор под вашу версию и загрузчик',
+        installedHint: 'Файлы лежат в папке mods сборки',
+        empty: 'Пока ни одного мода. Найдите что-нибудь в каталоге, и Grove поставит нужные зависимости сам.',
+        removeTitle: 'Удалить мод?',
+        removeLabel: 'Удалить мод',
+        needsLoader: true
+    },
+    {
+        id: 'resourcepack',
+        label: 'Ресурспаки',
+        singular: 'ресурспак',
+        genitive: 'ресурспака',
+        folder: 'resourcepacks',
+        icon: 'palette',
+        placeholder: 'Например, Faithful, Fresh Animations или Stay True',
+        searchHint: 'Текстуры и звуки для любой сборки',
+        installedHint: 'Файлы лежат в папке resourcepacks сборки',
+        empty: 'Пока ни одного ресурспака. Выберите его в каталоге — Grove скачает и положит в нужную папку.',
+        removeTitle: 'Удалить ресурспак?',
+        removeLabel: 'Удалить ресурспак',
+        needsLoader: false
+    },
+    {
+        id: 'shader',
+        label: 'Шейдеры',
+        singular: 'шейдер',
+        genitive: 'шейдера',
+        folder: 'shaderpacks',
+        icon: 'sparkles',
+        placeholder: 'Например, Complementary, BSL или Solas',
+        searchHint: 'Нужен Iris или OptiFine в сборке',
+        installedHint: 'Файлы лежат в папке shaderpacks сборки',
+        empty: 'Пока ни одного шейдера. Установите Iris или OptiFine, затем добавьте шейдер из каталога.',
+        removeTitle: 'Удалить шейдер?',
+        removeLabel: 'Удалить шейдер',
+        needsLoader: false
+    },
+    {
+        id: 'datapack',
+        label: 'Датапаки',
+        singular: 'датапак',
+        genitive: 'датапака',
+        folder: 'datapacks',
+        icon: 'scroll',
+        placeholder: 'Например, Terralith, Incendium или Vanilla Tweaks',
+        searchHint: 'Можно поставить в мир или в папку сборки',
+        installedHint: 'Файлы лежат в datapacks или saves/<мир>/datapacks',
+        empty: 'Пока ни одного датапака. Выберите его в каталоге и укажите мир, если он уже создан.',
+        removeTitle: 'Удалить датапак?',
+        removeLabel: 'Удалить датапак',
+        needsLoader: false
+    }
+];
+
+const PLATFORM = {
+    MICROSOFT: {
+        className: 'ms',
+        title: 'Microsoft',
+        svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" fill="#f25022"/><rect x="13" y="3" width="8" height="8" fill="#7fba00"/><rect x="3" y="13" width="8" height="8" fill="#00a4ef"/><rect x="13" y="13" width="8" height="8" fill="#ffb900"/></svg>`
+    },
+    ELY_BY: {
+        className: 'ely',
+        title: 'Ely.by',
+        svg: `<svg viewBox="0 0 389 365.16" aria-hidden="true"><path fill="currentColor" d="M130 161H37V257H145V285H0V19H144V47H37V133H130V161Z"/><path fill="currentColor" d="M213 285H177V0H213V285Z"/><path fill="currentColor" d="M319 246.42L353 104.42H395L329 331.42C323.93 348.49 318.46 362.03 309 370.91C299.54 379.79 291.1 382.58 279 382.58C274.33 382.58 265.11 380.93 258 379.42L262.11 352.42C262.11 352.42 281 354.2 284.8 348.05C289.34 343.79 293.51 334.59 297.01 323.57L303.01 300.41L245.01 104.41H286.01L319 246.41Z" transform="translate(-6 -17.42)"/></svg>`
+    },
+    OFFLINE: {
+        className: 'offline',
+        title: 'Офлайн-аккаунт',
+        svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7c0 2.2 1 4.1 2.7 5.3V18a1 1 0 0 0 1 1h1v1.3h1.8V19h1.4v1.3H15V19h1a1 1 0 0 0 1-1v-2.7A6.6 6.6 0 0 0 19 10a7 7 0 0 0-7-7Zm-2.7 5.8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm5.4 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM12 12.6l1.3 1.4h-2.6Z" fill="currentColor" fill-rule="evenodd"/></svg>`
+    }
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -95,6 +171,32 @@ function skinSource(account) {
 function accountHead(account) {
     const style = account ? ` style="background-image:url('${esc(skinSource(account))}')"` : '';
     return `<span class="account-head ${account ? '' : 'is-empty'}"${style}></span>`;
+}
+
+function platformBadge(type) {
+    const badge = PLATFORM[type] || PLATFORM.OFFLINE;
+    return `<span class="platform-badge ${badge.className}" title="${badge.title}" aria-label="${badge.title}">${badge.svg}</span>`;
+}
+
+function contentTypeMeta(id) {
+    return CONTENT_TYPES.find(type => type.id === id) || CONTENT_TYPES[0];
+}
+
+function contentTypeOf(mod) {
+    return mod?.contentType || 'mod';
+}
+
+function installedForType() {
+    return state.mods.installed.filter(mod => contentTypeOf(mod) === state.mods.type);
+}
+
+function installedLocationLabel(mod) {
+    const location = mod?.location || '';
+    if (contentTypeOf(mod) === 'datapack' && location.startsWith('saves/')) {
+        const world = location.split('/')[1];
+        return world ? `Мир: ${world}` : '';
+    }
+    return '';
 }
 
 function memoryGb(mb) {
@@ -586,7 +688,14 @@ function renderRail() {
     const name = $('#railName');
     if (name) name.textContent = account ? account.username : 'Войти';
     const kind = $('#railKind');
-    if (kind) kind.textContent = account ? (ACCOUNT_KIND[account.type] || 'Аккаунт') : 'Microsoft, Ely.by или офлайн';
+    if (kind) {
+        kind.classList.toggle('has-badge', !!account);
+        if (account) {
+            kind.innerHTML = platformBadge(account.type);
+        } else {
+            kind.textContent = 'Microsoft, Ely.by или офлайн';
+        }
+    }
 
     const list = $('#instanceList');
     if (list) {
@@ -621,7 +730,7 @@ function renderTopbar() {
         if (instance) {
             html += `<span class="sep">/</span><strong>${esc(instance.name)}</strong>`;
         }
-        if (state.view === 'mods') html += '<span class="sep">/</span><span>Моды</span>';
+        if (state.view === 'mods') html += '<span class="sep">/</span><span>Контент</span>';
         if (state.view === 'logs') html += '<span class="sep">/</span><span>Логи</span>';
         if (state.view === 'settings') html += '<span class="sep">/</span><span>Настройки</span>';
         crumbs.innerHTML = html;
@@ -636,7 +745,11 @@ function renderTopbar() {
     }
     const topName = $('#topAccountName');
     const account = activeAccount();
-    if (topName) topName.textContent = account ? account.username : 'Аккаунт';
+    if (topName) {
+        topName.innerHTML = account
+            ? `${esc(account.username)}${platformBadge(account.type)}`
+            : 'Аккаунт';
+    }
 }
 
 function renderView() {
@@ -710,7 +823,7 @@ function dashboardHtml() {
                     <button class="btn primary large play-btn ${running ? 'running' : ''}" type="button" data-action="${running ? 'stop' : 'play'}" ${launching && !running ? 'disabled' : ''}>
                         ${icon(playIcon)}<span>${playLabel}</span>
                     </button>
-                    <button class="btn" type="button" data-action="go" data-view="mods">${icon('package')} Моды</button>
+                    <button class="btn" type="button" data-action="go" data-view="mods">${icon('grid')} Контент</button>
                     <button class="btn icon-only" type="button" data-action="open-folder" title="Папка сборки" aria-label="Папка сборки">${icon('folder')}</button>
                     <button class="btn icon-only" type="button" data-action="instance-settings" title="Настройки сборки" aria-label="Настройки сборки">${icon('settings')}</button>
                 </div>
@@ -722,12 +835,13 @@ function dashboardHtml() {
             <aside class="skin-stage">
                 <canvas id="skinCanvas"></canvas>
                 <div class="skin-floor"></div>
-                ${account?.type === 'MICROSOFT' ? `<button class="skin-edit" type="button" data-action="edit-skin" data-uuid="${esc(account.uuid)}">${icon('shirt')} Сменить скин</button>` : ''}
+                <div class="skin-nametag ${account ? '' : 'is-guest'}">
+                    <span class="skin-nametag-name">${esc(account?.username || 'Гость')}</span>
+                    ${account ? platformBadge(account.type) : ''}
+                </div>
+                ${account?.type === 'MICROSOFT' ? `<button class="skin-edit" type="button" data-action="edit-skin" data-uuid="${esc(account.uuid)}" title="Сменить скин" aria-label="Сменить скин">${icon('shirt')}<span class="skin-edit-label">Сменить скин</span></button>` : ''}
                 <div class="skin-meta">
-                    <span class="skin-name">
-                        <strong>${esc(account?.username || 'Гость')}</strong>
-                        <span>${account ? (ACCOUNT_KIND[account.type] || 'Аккаунт') : 'Войдите, чтобы увидеть свой скин'}</span>
-                    </span>
+                    <span class="skin-hint">Потяните, чтобы повернуть</span>
                     <span class="skin-badge">${account ? 'Скин аккаунта' : 'Пример скина'}</span>
                 </div>
             </aside>
@@ -748,10 +862,10 @@ function dashboardHtml() {
                 <span class="quick-arrow">${icon('arrow')}</span>
             </button>
             <button class="quick-card" type="button" data-action="go" data-view="mods">
-                <span class="quick-icon">${icon('package')}</span>
-                <span class="quick-title">Моды</span>
+                <span class="quick-icon">${icon('grid')}</span>
+                <span class="quick-title">Контент</span>
                 <span class="quick-value">${instance.modCount}</span>
-                <span class="quick-note">${instance.loader === 'vanilla' ? 'Для модов нужен загрузчик' : `Работают через ${esc(instance.loaderLabel)}`}</span>
+                <span class="quick-note">Моды, ресурспаки, шейдеры и датапаки</span>
                 <span class="quick-arrow">${icon('arrow')}</span>
             </button>
         </div>
@@ -816,54 +930,58 @@ function modsHtml() {
     const instance = activeInstance();
     if (!instance) return emptyHtml();
     const mods = state.mods;
-    const vanilla = instance.loader === 'vanilla';
+    const type = contentTypeMeta(mods.type);
+    const installed = installedForType();
+    const vanillaBlocked = type.needsLoader && instance.loader === 'vanilla';
     const head = pageHead(
         'Сборка',
-        'Моды',
+        'Контент',
         `Для «${esc(instance.name)}»: Minecraft ${esc(instance.minecraftVersion)} и ${esc(instance.loaderLabel)}.`,
         `<button class="btn small" type="button" data-action="instance-settings">${icon('settings')} Настройки сборки</button>`
     );
 
-    if (vanilla) {
-        return `<div class="page">${head}
-            <div class="notice">${icon('alert')}<span>Моды работают на Fabric, Quilt, Forge или NeoForge. Создайте сборку с загрузчиком, и каталог Modrinth откроется здесь.</span></div>
-            <div class="empty-actions" style="justify-content:flex-start;margin-top:18px">
-                <button class="btn primary" type="button" data-action="new-instance">${icon('plus')} Создать сборку с модами</button>
-            </div>
-        </div>`;
-    }
+    const kinds = `<div class="content-kinds" role="tablist" aria-label="Тип контента">
+        ${CONTENT_TYPES.map(item => `<button class="kind-tab ${mods.type === item.id ? 'active' : ''}" type="button" data-action="mods-kind" data-kind="${item.id}" role="tab" aria-selected="${mods.type === item.id}">${icon(item.icon)}<span>${item.label}</span></button>`).join('')}
+    </div>`;
 
     const tabs = `<div class="tabs" role="tablist">
         <button class="tab ${mods.tab === 'search' ? 'active' : ''}" type="button" data-action="mods-tab" data-tab="search" role="tab">Каталог</button>
-        <button class="tab ${mods.tab === 'installed' ? 'active' : ''}" type="button" data-action="mods-tab" data-tab="installed" role="tab">Установленные <span class="faint">${mods.installed.length}</span></button>
+        <button class="tab ${mods.tab === 'installed' ? 'active' : ''}" type="button" data-action="mods-tab" data-tab="installed" role="tab">Установленные <span class="faint">${installed.length}</span></button>
     </div>`;
 
     let body;
     if (mods.tab === 'installed') {
         body = installedHtml();
+    } else if (vanillaBlocked) {
+        body = `<div class="notice">${icon('alert')}<span>Моды работают на Fabric, Quilt, Forge или NeoForge. Создайте сборку с загрузчиком — ресурспаки, шейдеры и датапаки можно ставить и в Vanilla.</span></div>
+            <div class="empty-actions" style="justify-content:flex-start;margin-top:18px">
+                <button class="btn primary" type="button" data-action="new-instance">${icon('plus')} Создать сборку с модами</button>
+            </div>`;
     } else {
         body = `<form class="search-row" id="modSearchForm">
             <div class="search-box">
                 ${icon('search')}
-                <input class="input" name="query" id="modQuery" value="${esc(mods.query)}" placeholder="Например, Sodium, JEI или Create" autocomplete="off">
+                <input class="input" name="query" id="modQuery" value="${esc(mods.query)}" placeholder="${esc(type.placeholder)}" autocomplete="off">
             </div>
             <button class="btn" type="submit">${icon('search')} Искать</button>
         </form>
         ${searchResultsHtml()}`;
     }
 
-    return `<div class="page">${head}<div class="section-head">${tabs}<span class="hint">${mods.tab === 'search' ? 'Подбор под вашу версию и загрузчик' : 'Файлы лежат в папке mods сборки'}</span></div>${body}</div>`;
+    const hint = mods.tab === 'search' ? type.searchHint : type.installedHint;
+    return `<div class="page">${head}${kinds}<div class="section-head">${tabs}<span class="hint">${esc(hint)}</span></div>${body}</div>`;
 }
 
 function searchResultsHtml() {
     const mods = state.mods;
+    const type = contentTypeMeta(mods.type);
     if (mods.loading && !mods.results.length) {
-        return `<div class="notice">${icon('search')}<span>Ищу подходящие моды на Modrinth.</span></div>`;
+        return `<div class="notice">${icon('search')}<span>Ищу подходящие ${esc(type.label.toLowerCase())} на Modrinth.</span></div>`;
     }
     if (!mods.results.length) {
         return `<div class="empty" style="padding:42px 30px 38px">
             <h1 style="font-size:24px">Ничего не нашлось</h1>
-            <p style="margin-top:8px">Попробуйте другой запрос или проверьте, что для этой версии игры есть моды.</p>
+            <p style="margin-top:8px">Попробуйте другой запрос или проверьте, что для этой версии игры есть ${esc(type.label.toLowerCase())}.</p>
         </div>`;
     }
     return `<div class="mod-grid">${mods.results.map(result => `
@@ -875,7 +993,7 @@ function searchResultsHtml() {
                     <span class="mod-author">${esc(result.author || 'Автор не указан')}</span>
                 </div>
             </div>
-            <div class="mod-desc">${esc(result.description || 'Описание появится на странице мода.')}</div>
+            <div class="mod-desc">${esc(result.description || 'Описание появится на странице проекта.')}</div>
             <div class="mod-foot">${icon('download')} ${formatDownloads(result.downloads)}<span class="spacer"></span><span>${esc((result.categories || []).slice(0, 2).join(' · '))}</span></div>
         </button>
     `).join('')}</div>
@@ -883,23 +1001,27 @@ function searchResultsHtml() {
 }
 
 function installedHtml() {
-    const installed = state.mods.installed;
+    const type = contentTypeMeta(state.mods.type);
+    const installed = installedForType();
     if (!installed.length) {
-        return `<div class="notice">${icon('package')}<span>Пока ни одного мода. Найдите что-нибудь в каталоге, и Grove поставит нужные зависимости сам.</span></div>`;
+        return `<div class="notice">${icon(type.icon)}<span>${esc(type.empty)}</span></div>`;
     }
-    return `<div class="installed-list">${installed.map(mod => `
-        <div class="installed-row">
+    return `<div class="installed-list">${installed.map(mod => {
+        const location = mod.location || mod.fileName;
+        const world = installedLocationLabel(mod);
+        const missing = mod.fileExists === false ? '<span class="badge">файл не найден</span>' : '';
+        return `<div class="installed-row">
             ${modIcon(mod.iconUrl, mod.name)}
             <div class="installed-copy">
-                <div class="installed-name">${esc(mod.name)}</div>
-                <div class="installed-meta">${esc(mod.fileName)}${mod.versionNumber ? ` · ${esc(mod.versionNumber)}` : ''}</div>
+                <div class="installed-name">${esc(mod.name)}${missing}</div>
+                <div class="installed-meta">${esc(mod.fileName)}${mod.versionNumber ? ` · ${esc(mod.versionNumber)}` : ''}${world ? ` · ${esc(world)}` : ''}</div>
             </div>
             <div class="row-actions">
-                <button class="switch ${mod.enabled ? 'on' : ''}" type="button" data-action="mod-toggle" data-file="${esc(mod.fileName)}" data-enabled="${mod.enabled}" aria-pressed="${mod.enabled}" title="${mod.enabled ? 'Выключить' : 'Включить'}"></button>
-                <button class="mini-btn danger" type="button" data-action="mod-remove" data-file="${esc(mod.fileName)}" title="Удалить мод">${icon('trash')}</button>
+                <button class="switch ${mod.enabled ? 'on' : ''}" type="button" data-action="mod-toggle" data-location="${esc(location)}" data-enabled="${mod.enabled}" aria-pressed="${mod.enabled}" title="${mod.enabled ? 'Выключить' : 'Включить'}"></button>
+                <button class="mini-btn danger" type="button" data-action="mod-remove" data-location="${esc(location)}" title="Удалить ${esc(type.singular)}">${icon('trash')}</button>
             </div>
-        </div>
-    `).join('')}</div>`;
+        </div>`;
+    }).join('')}</div>`;
 }
 
 function modIcon(url, title) {
@@ -1326,6 +1448,7 @@ async function ensureMods() {
     state.mods = {
         instanceId: instance.id,
         tab: 'search',
+        type: instance.loader === 'vanilla' ? 'resourcepack' : 'mod',
         query: '',
         results: [],
         installed: [],
@@ -1333,10 +1456,22 @@ async function ensureMods() {
         hasMore: false
     };
     await loadInstalled();
-    if (instance.loader !== 'vanilla') {
-        searchMods('', true);
-    } else if (state.view === 'mods') {
-        renderView();
+    await searchMods('', true);
+}
+
+async function switchContentKind(kind) {
+    if (state.mods.type === kind) return;
+    state.mods.type = kind;
+    state.mods.tab = 'search';
+    state.mods.query = '';
+    state.mods.results = [];
+    state.mods.hasMore = false;
+    state.mods.loading = false;
+    if (state.view === 'mods') renderView();
+    const instance = activeInstance();
+    const type = contentTypeMeta(kind);
+    if (instance && (!type.needsLoader || instance.loader !== 'vanilla')) {
+        await searchMods('', true);
     }
 }
 
@@ -1353,8 +1488,10 @@ async function loadInstalled() {
 
 async function searchMods(query, reset) {
     const instance = activeInstance();
-    if (!instance || instance.loader === 'vanilla') return;
+    const type = contentTypeMeta(state.mods.type);
+    if (!instance || (type.needsLoader && instance.loader === 'vanilla')) return;
     const instanceId = instance.id;
+    const typeId = type.id;
     state.mods.query = query;
     state.mods.loading = true;
     const offset = reset ? 0 : state.mods.results.length;
@@ -1364,11 +1501,11 @@ async function searchMods(query, reset) {
         const result = await runTask('mods.search', {
             instanceId: instance.id,
             query,
-            projectType: 'mod',
+            projectType: type.id,
             limit: 20,
             offset
-        }, { label: 'Поиск модов' });
-        if (state.mods.instanceId !== instanceId) return;
+        }, { label: `Поиск: ${type.label.toLowerCase()}` });
+        if (state.mods.instanceId !== instanceId || state.mods.type !== typeId) return;
         const results = result.results || [];
         state.mods.results = reset ? results : state.mods.results.concat(results);
         state.mods.hasMore = results.length >= 20;
@@ -1571,8 +1708,7 @@ function accountRow(account) {
         <button class="account-pick" type="button" data-action="use-account" data-uuid="${esc(account.uuid)}">
             ${accountHead(account)}
             <span class="account-row-copy">
-                <span class="account-row-name">${esc(account.username)}${account.active ? '<span class="badge accent">Активный</span>' : ''}</span>
-                <span class="account-row-meta">${esc(ACCOUNT_KIND[account.type] || 'Аккаунт')}</span>
+                <span class="account-row-name">${esc(account.username)}${platformBadge(account.type)}${account.active ? '<span class="badge accent">Активный</span>' : ''}</span>
             </span>
         </button>
         ${account.type === 'MICROSOFT' ? `<button class="mini-btn" type="button" data-action="edit-skin" data-uuid="${esc(account.uuid)}" title="Сменить скин">${icon('shirt')}</button>` : ''}
@@ -2036,40 +2172,61 @@ function openInstanceSettings() {
 async function openModDetail(projectId) {
     const instance = activeInstance();
     if (!instance) return;
+    const type = contentTypeMeta(state.mods.type);
     const project = state.mods.results.find(item => item.projectId === projectId);
+    const target = type.needsLoader
+        ? `Minecraft ${esc(instance.minecraftVersion)} и ${esc(instance.loaderLabel)}`
+        : `Minecraft ${esc(instance.minecraftVersion)}`;
     const modal = openModal({
-        title: project?.title || 'Мод',
+        title: project?.title || type.singular,
         subtitle: project?.author ? `Автор: ${project.author}` : 'Modrinth',
         wide: true,
-        body: `<div id="modDetailBody"><div class="notice">${icon('search')}<span>Загружаю версии, совместимые с Minecraft ${esc(instance.minecraftVersion)} и ${esc(instance.loaderLabel)}.</span></div></div>`,
+        body: `<div id="modDetailBody"><div class="notice">${icon('search')}<span>Загружаю версии, совместимые с ${target}.</span></div></div>`,
         footer: `<button class="btn ghost" type="button" data-close-modal>Закрыть</button>`
     });
     try {
-        const result = await runTask('mods.versions', {
-            instanceId: instance.id,
-            projectId
-        }, { label: 'Версии мода' });
+        const [result, worlds] = await Promise.all([
+            runTask('mods.versions', {
+                instanceId: instance.id,
+                projectId,
+                contentType: type.id
+            }, { label: `Версии ${type.genitive}` }),
+            type.id === 'datapack'
+                ? call('mods.worlds', { instanceId: instance.id }).catch(() => [])
+                : Promise.resolve([])
+        ]);
         if (state.modal !== modal) return;
         const versions = result.versions || [];
         const body = modal.querySelector('#modDetailBody');
         if (!versions.length) {
-            body.innerHTML = `<div class="notice">${icon('alert')}<span>Для этой сборки нет подходящих версий. Проверьте версию игры и загрузчик.</span></div>`;
+            body.innerHTML = `<div class="notice">${icon('alert')}<span>Для этой сборки нет подходящих версий. Проверьте версию игры${type.needsLoader ? ' и загрузчик' : ''}.</span></div>`;
             return;
         }
+        const worldPicker = type.id === 'datapack' ? `<div class="datapack-target">
+            <div class="field">
+                <label for="datapackWorld">Куда установить</label>
+                <select class="select" id="datapackWorld">
+                    ${(worlds || []).map(world => `<option value="${esc(world)}">Мир: ${esc(world)}</option>`).join('')}
+                    <option value=""${(worlds || []).length ? '' : ' selected'}>В папку сборки (datapacks)</option>
+                </select>
+            </div>
+            <span class="hint">${(worlds || []).length ? 'Датапак заработает в выбранном мире сразу.' : 'Миров пока нет, поэтому файл ляжет в папку сборки.'}</span>
+        </div>` : '';
         body.innerHTML = `<div class="project-hero">
                 ${modIcon(project?.iconUrl, project?.title || '?')}
                 <div>
-                    <h3>${esc(project?.title || 'Мод')}</h3>
-                    <p>${esc(project?.description || 'Описание появится после загрузки страницы мода.')}</p>
+                    <h3>${esc(project?.title || type.singular)}</h3>
+                    <p>${esc(project?.description || 'Описание появится после загрузки страницы проекта.')}</p>
                 </div>
             </div>
-            <div class="section-head" style="margin:4px 0 8px"><h2>Подходящие версии</h2><span class="hint">Зависимости Grove поставит сам</span></div>
+            ${worldPicker}
+            <div class="section-head" style="margin:4px 0 8px"><h2>Подходящие версии</h2><span class="hint">${type.needsLoader ? 'Зависимости Grove поставит сам' : 'Grove положит файл в нужную папку'}</span></div>
             <div class="version-list">${versions.map(version => `<div class="version-row-item">
                 <div class="copy">
                     <strong>${esc(version.name || version.versionNumber || 'Версия')}</strong>
                     <span>${esc(version.versionNumber || '')} · ${esc(version.type || 'release')} · ${formatDownloads(version.downloads)}</span>
                 </div>
-                <button class="btn small primary" type="button" data-action="install-version" data-version="${esc(version.id)}" data-name="${esc(version.name || version.versionNumber || 'Мод')}">${icon('download')} Установить</button>
+                <button class="btn small primary" type="button" data-action="install-version" data-version="${esc(version.id)}" data-name="${esc(version.name || version.versionNumber || type.singular)}">${icon('download')} Установить</button>
             </div>`).join('')}</div>`;
     } catch (error) {
         if (state.modal === modal) modalError(modal, error);
@@ -2079,16 +2236,23 @@ async function openModDetail(projectId) {
 async function installMod(versionId, name, button) {
     const instance = activeInstance();
     if (!instance) return;
+    const type = contentTypeMeta(state.mods.type);
+    const world = type.id === 'datapack'
+        ? (state.modal?.querySelector('#datapackWorld')?.value || null)
+        : null;
     button.disabled = true;
     button.innerHTML = '<span class="spinner"></span> Ставлю';
     try {
         const result = await runTask('mods.install', {
             instanceId: instance.id,
-            versionId
-        }, { label: 'Установка мода' });
+            versionId,
+            contentType: type.id,
+            world
+        }, { label: `Установка ${type.genitive}` });
         const count = result.installed?.length || 1;
         await loadInstalled();
-        toast(count > 1 ? `Установлено: ${name} и зависимости (${count})` : `Установлено: ${name}`);
+        const where = type.id === 'datapack' && world ? ` в мир ${world}` : '';
+        toast(count > 1 ? `Установлено: ${name} и зависимости (${count})` : `Установлено: ${name}${where}`);
         if (state.modal) {
             button.innerHTML = `${icon('check')} Установлено`;
         }
@@ -2099,23 +2263,25 @@ async function installMod(versionId, name, button) {
     }
 }
 
-async function toggleMod(fileName, enabled) {
+async function toggleMod(location, enabled) {
     const instance = activeInstance();
     if (!instance) return;
     try {
-        await call('mods.toggle', { instanceId: instance.id, fileName, enabled });
+        await call('mods.toggle', { instanceId: instance.id, location, enabled });
     } catch (error) {
         toastError(error);
     }
 }
 
-function removeMod(fileName) {
+function removeMod(location) {
     const instance = activeInstance();
     if (!instance) return;
-    confirmDialog('Удалить мод?', `Файл ${fileName} будет удалён из папки сборки.`, 'Удалить мод', async () => {
-        await call('mods.remove', { instanceId: instance.id, fileName });
+    const type = contentTypeMeta(state.mods.type);
+    const fileName = String(location || '').split('/').pop();
+    confirmDialog(type.removeTitle, `Файл ${fileName} будет удалён из папки сборки.`, type.removeLabel, async () => {
+        await call('mods.remove', { instanceId: instance.id, location });
         await loadInstalled();
-        toast('Мод удалён');
+        toast(`${type.label.slice(0, -1)} удалён`);
     });
 }
 
@@ -2594,6 +2760,9 @@ document.addEventListener('click', async event => {
                 state.mods.tab = element.dataset.tab;
                 renderView();
                 break;
+            case 'mods-kind':
+                await switchContentKind(element.dataset.kind);
+                break;
             case 'mods-more':
                 await searchMods(state.mods.query, false);
                 break;
@@ -2604,10 +2773,10 @@ document.addEventListener('click', async event => {
                 await installMod(element.dataset.version, element.dataset.name, element);
                 break;
             case 'mod-toggle':
-                await toggleMod(element.dataset.file, element.dataset.enabled !== 'true');
+                await toggleMod(element.dataset.location, element.dataset.enabled !== 'true');
                 break;
             case 'mod-remove':
-                removeMod(element.dataset.file);
+                removeMod(element.dataset.location);
                 break;
             case 'use-account':
                 await useAccount(element.dataset.uuid);

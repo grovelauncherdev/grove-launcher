@@ -20,6 +20,7 @@ import gg.grove.launcher.game.loader.GameVersionOption;
 import gg.grove.launcher.game.loader.LoaderVersion;
 import gg.grove.launcher.game.settings.LauncherSettings;
 import gg.grove.launcher.game.version.VersionManifest;
+import gg.grove.launcher.mods.ContentType;
 import gg.grove.launcher.mods.InstalledModView;
 import gg.grove.launcher.mods.ModSearchResult;
 import gg.grove.launcher.mods.ModpackService;
@@ -357,7 +358,7 @@ public final class GroveService implements GameEventSink {
     public String searchMods(Map<String, Object> params) {
         String instanceId = string(params, "instanceId");
         String query = string(params, "query");
-        String type = string(params, "projectType");
+        ContentType type = ContentType.fromId(string(params, "projectType"));
         int limit = integer(params, "limit", 20);
         int offset = integer(params, "offset", 0);
         return runTask("Поиск на Modrinth", task -> {
@@ -365,7 +366,7 @@ public final class GroveService implements GameEventSink {
             List<ModSearchResult> results = core.mods().search(
                     instance,
                     query,
-                    type == null || type.isBlank() ? "mod" : type,
+                    type,
                     limit,
                     offset
             );
@@ -373,10 +374,12 @@ public final class GroveService implements GameEventSink {
         });
     }
 
-    public String modVersions(String instanceId, String projectId) {
-        return runTask("Версии мода", task -> {
+    public String modVersions(String instanceId, String projectId, String contentType) {
+        ContentType type = ContentType.fromId(contentType);
+        return runTask("Версии " + type.genitive(), task -> {
             Instance instance = core.instances().require(instanceId);
-            List<ModrinthDtos.Version> versions = core.mods().compatibleVersions(instance, projectId);
+            List<ModrinthDtos.Version> versions = core.mods()
+                    .compatibleVersions(instance, projectId, type);
             List<Map<String, Object>> simple = new ArrayList<>();
             for (ModrinthDtos.Version version : versions) {
                 ModrinthDtos.File file = version.primaryFile();
@@ -395,24 +398,30 @@ public final class GroveService implements GameEventSink {
         });
     }
 
-    public String installMod(String instanceId, String versionId) {
-        return runTask("Установка мода", task -> {
+    public String installMod(String instanceId, String versionId, String contentType, String world) {
+        ContentType type = ContentType.fromId(contentType);
+        return runTask("Установка " + type.genitive(), task -> {
             Instance instance = core.instances().require(instanceId);
-            List<InstalledModView> installed = core.mods().install(instance, versionId, task.progress());
+            List<InstalledModView> installed = core.mods()
+                    .install(instance, versionId, type, world, task.progress());
             emit("mods.changed", Map.of("instanceId", instanceId));
             return Map.of("installed", installed);
         });
     }
 
-    public void toggleMod(String instanceId, String fileName, boolean enabled) {
+    public List<String> contentWorlds(String instanceId) {
+        return core.mods().worlds(core.instances().require(instanceId));
+    }
+
+    public void toggleMod(String instanceId, String location, boolean enabled) {
         Instance instance = core.instances().require(instanceId);
-        core.mods().setEnabled(instance, fileName, enabled);
+        core.mods().setEnabled(instance, location, enabled);
         emit("mods.changed", Map.of("instanceId", instanceId));
     }
 
-    public void removeMod(String instanceId, String fileName) {
+    public void removeMod(String instanceId, String location) {
         Instance instance = core.instances().require(instanceId);
-        core.mods().remove(instance, fileName);
+        core.mods().remove(instance, location);
         emit("mods.changed", Map.of("instanceId", instanceId));
     }
 

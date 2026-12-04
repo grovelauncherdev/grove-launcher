@@ -19,7 +19,6 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -28,8 +27,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Installs Modrinth projects into an isolated instance. Dependencies are
+ * Installs Modrinth projects into an isolated instance. Mod dependencies are
  * resolved before the mod itself, so a fresh instance starts working in one go.
+ * Resource packs, shaders and datapacks use the same catalog but their own
+ * folders; datapacks can also target a specific world.
  */
 public final class ModService {
 
@@ -67,53 +68,80 @@ public final class ModService {
 
     public List<InstalledModView> installed(Instance instance) {
         ModStore store = store(instance);
-        Path modsDir = instance.modsDir(paths.instances());
+        Path gameDir = instance.gameDir(paths.instances()).normalize();
         List<InstalledModView> views = new ArrayList<>();
         for (InstalledMod mod : store.list()) {
-            Path file = modsDir.resolve(mod.fileName());
-            Path disabled = modsDir.resolve(mod.fileName() + DISABLED);
+            Path file = gameDir.resolve(mod.relativePath()).normalize();
+            if (!file.startsWith(gameDir)) {
+                continue;
+            }
+            Path disabled = file.resolveSibling(file.getFileName() + DISABLED);
             views.add(InstalledModView.of(mod, Files.isRegularFile(file) || Files.isRegularFile(disabled)));
         }
         return views;
     }
 
     public void importExternal(Instance instance) {
-        Path modsDir = instance.modsDir(paths.instances());
-        if (!Files.isDirectory(modsDir)) {
+        Path gameDir = instance.gameDir(paths.instances()).normalize();
+        ModStore store = store(instance);
+        for (ContentType type : ContentType.values()) {
+            importDirectory(gameDir, store, type, type.directory(instance, paths.instances()));
+        }
+
+        Path saves = gameDir.resolve("saves");
+        if (!Files.isDirectory(saves)) {
             return;
         }
-        ModStore store = store(instance);
-        try (var stream = Files.list(modsDir)) {
+        try (var worlds = Files.list(saves)) {
+            for (Path world : worlds.filter(Files::isDirectory).toList()) {
+                Path datapacks = world.resolve("datapacks");
+                if (Files.isDirectory(datapacks)) {
+                    importDirectory(gameDir, store, ContentType.DATAPACK, datapacks);
+                }
+            }
+        } catch (IOException e) {
+            log.debug("Could not scan datapacks in worlds for {}", instance.id(), e);
+        }
+    }
+
+    private void importDirectory(Path gameDir, ModStore store, ContentType type, Path directory) {
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (var stream = Files.list(directory)) {
             stream.filter(Files::isRegularFile)
-                    .filter(path -> {
-                        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
-                        return name.endsWith(".jar") || name.endsWith(".jar" + DISABLED);
-                    })
+                    .filter(path -> type.accepts(path.getFileName().toString()))
                     .forEach(path -> {
                         String fileName = path.getFileName().toString();
                         boolean disabled = fileName.endsWith(DISABLED);
                         String cleanName = disabled
                                 ? fileName.substring(0, fileName.length() - DISABLED.length())
                                 : fileName;
-                        if (store.findByFile(cleanName).isPresent()) {
+                        if (!type.accepts(cleanName)) {
                             return;
                         }
-                        String title = cleanName.replaceFirst("(?i)\\.jar$", "")
+                        String location = relative(gameDir, disabled ? path.resolveSibling(cleanName) : path);
+                        if (store.findByLocation(location).isPresent()) {
+                            return;
+                        }
+                        String title = cleanName.replaceFirst("(?i)\\.[^.]+$", "")
                                 .replace('-', ' ').replace('_', ' ').trim();
                         store.put(new InstalledMod(
-                                "local:" + cleanName,
+                                "local:" + location,
                                 "local",
                                 title,
                                 cleanName,
-                                "вручную",
+                                "Внешний файл",
                                 null,
                                 0,
                                 Instant.now(),
-                                !disabled
+                                !disabled,
+                                type.id(),
+                                location
                         ));
                     });
         } catch (IOException e) {
-            log.debug("Could not scan mods folder for {}", instance.id(), e);
+            log.debug("Could not scan {} for {}", directory, gameDir, e);
         }
     }
 
@@ -122,9 +150,19 @@ public final class ModService {
             String versionId,
             ProgressListener progress
     ) {
+        return install(instance, versionId, null, null, progress);
+    }
+
+    public List<InstalledModView> install(
+            Instance instance,
+            String versionId,
+            ContentType expectedType,
+            String world,
+            ProgressListener progress
+    ) {
         List<InstalledModView> result = new ArrayList<>();
         Set<String> visited = new HashSet<>();
-        installRecursive(instance, versionId, null, visited, progress, result);
+        installRecursive(instance, versionId, null, expectedType, world, visited, progress, result);
         return result;
     }
 
@@ -132,6 +170,8 @@ public final class ModService {
             Instance instance,
             String versionId,
             String projectId,
+            ContentType expectedType,
+            String world,
             Set<String> visited,
             ProgressListener progress,
             List<InstalledModView> result
@@ -140,20 +180,6 @@ public final class ModService {
             return;
         }
         ModrinthDtos.Version version = modrinth.version(versionId).join();
-        for (ModrinthDtos.Dependency dependency : version.dependenciesOrEmpty()) {
-            if (!dependency.required()) {
-                continue;
-            }
-            String childVersion = dependency.version_id();
-            if (childVersion == null || childVersion.isBlank()) {
-                if (dependency.project_id() != null) {
-                    childVersion = newestFor(instance, dependency.project_id());
-                }
-            }
-            if (childVersion != null) {
-                installRecursive(instance, childVersion, dependency.project_id(), visited, progress, result);
-            }
-        }
 
         ModrinthDtos.Project project = null;
         try {
@@ -161,6 +187,35 @@ public final class ModService {
         } catch (RuntimeException e) {
             log.debug("Could not load project for {}", version.project_id(), e);
         }
+
+        ContentType type = expectedType == null
+                ? ContentType.fromProjectType(project == null ? null : project.project_type())
+                : expectedType;
+        if (type == ContentType.MOD && project != null) {
+            ContentType byProject = ContentType.fromProjectType(project.project_type());
+            if (byProject != ContentType.MOD) {
+                type = byProject;
+            }
+        }
+
+        if (type == ContentType.MOD) {
+            for (ModrinthDtos.Dependency dependency : version.dependenciesOrEmpty()) {
+                if (!dependency.required()) {
+                    continue;
+                }
+                String childVersion = dependency.version_id();
+                if (childVersion == null || childVersion.isBlank()) {
+                    if (dependency.project_id() != null) {
+                        childVersion = newestFor(instance, dependency.project_id(), ContentType.MOD);
+                    }
+                }
+                if (childVersion != null) {
+                    installRecursive(instance, childVersion, dependency.project_id(),
+                            ContentType.MOD, null, visited, progress, result);
+                }
+            }
+        }
+
         String name = project != null ? project.title() : version.name();
         String icon = project != null ? project.icon_url() : null;
 
@@ -168,32 +223,44 @@ public final class ModService {
         if (file == null || file.url() == null) {
             throw new LauncherException(
                     LauncherException.MODS,
-                    "У этого мода нет файла для скачивания.",
-                    "Выберите другую версию на Modrinth."
+                    "У проекта нет файла для скачивания.",
+                    "Попробуйте другую версию на Modrinth."
             );
         }
-        Path modsDir = instance.modsDir(paths.instances());
+
+        Path targetDir = targetDirectory(instance, type, world);
         try {
-            Files.createDirectories(modsDir);
+            Files.createDirectories(targetDir);
         } catch (IOException e) {
             throw new LauncherException(
                     LauncherException.MODS,
-                    "Не получилось создать папку mods.",
-                    "Проверьте права на папку инстанса.",
+                    "Не удалось подготовить папку " + type.folder() + ".",
+                    "Проверьте права на папку сборки и попробуйте ещё раз.",
                     e
             );
         }
-        String fileName = file.filename();
-        Path target = modsDir.resolve(fileName);
+
+        String fileName = safeFileName(file.filename());
+        Path target = targetDir.resolve(fileName);
         progress.onProgress("mods", 0, 0, "Скачиваю " + name);
         String sha1 = file.hashes() == null ? null : file.hashes().sha1();
         downloader.download(DownloadTask.of(URI.create(file.url()), target, sha1, file.size(), name),
                 progress).join();
-        Path disabled = modsDir.resolve(fileName + DISABLED);
+        Path disabled = target.resolveSibling(fileName + DISABLED);
         try {
             Files.deleteIfExists(disabled);
         } catch (IOException e) {
             log.debug("Could not remove stale disabled copy {}", disabled, e);
+        }
+
+        String location = relative(instance.gameDir(paths.instances()), target);
+        ModStore store = store(instance);
+        if (type != ContentType.DATAPACK) {
+            store.findByProject(type, version.project_id()).ifPresent(old -> {
+                if (!old.relativePath().equals(location)) {
+                    deleteRelative(instance, old.relativePath());
+                }
+            });
         }
 
         InstalledMod installed = new InstalledMod(
@@ -205,15 +272,34 @@ public final class ModService {
                 icon,
                 version.downloads(),
                 Instant.now(),
-                true
+                true,
+                type.id(),
+                location
         );
-        store(instance).put(installed);
+        store.put(installed);
         result.add(InstalledModView.of(installed, true));
-        log.info("Installed mod {} {} into {}", name, version.version_number(), instance.id());
+        log.info("Installed {} {} ({}) into {}", name, version.version_number(), type.id(), instance.id());
     }
 
-    private String newestFor(Instance instance, String projectId) {
-        String loader = ModrinthClient.loaderName(instance.loader());
+    private Path targetDirectory(Instance instance, ContentType type, String world) {
+        if (type == ContentType.DATAPACK && world != null && !world.isBlank()) {
+            Path gameDir = instance.gameDir(paths.instances()).normalize();
+            Path saves = gameDir.resolve("saves").normalize();
+            Path worldDir = saves.resolve(world).normalize();
+            if (!worldDir.startsWith(saves) || !Files.isDirectory(worldDir)) {
+                throw new LauncherException(
+                        LauncherException.BAD_INPUT,
+                        "Мир не найден.",
+                        "Выберите мир из списка или установите датапак в папку сборки."
+                );
+            }
+            return worldDir.resolve("datapacks");
+        }
+        return type.directory(instance, paths.instances());
+    }
+
+    private String newestFor(Instance instance, String projectId, ContentType type) {
+        String loader = type.needsLoader() ? ModrinthClient.loaderName(instance.loader()) : null;
         try {
             List<ModrinthDtos.Version> versions = modrinth
                     .versions(projectId, instance.minecraftVersion(), loader)
@@ -225,10 +311,13 @@ public final class ModService {
         }
     }
 
-    public void setEnabled(Instance instance, String fileName, boolean enabled) {
-        Path modsDir = instance.modsDir(paths.instances());
-        Path active = modsDir.resolve(fileName);
-        Path disabled = modsDir.resolve(fileName + DISABLED);
+    public void setEnabled(Instance instance, String location, boolean enabled) {
+        ModStore store = store(instance);
+        InstalledMod mod = store.findByLocation(location).orElse(null);
+        String relative = mod != null ? mod.relativePath() : location;
+        Path gameDir = instance.gameDir(paths.instances()).normalize();
+        Path active = resolveInside(gameDir, relative);
+        Path disabled = active.resolveSibling(active.getFileName() + DISABLED);
         try {
             if (enabled) {
                 if (Files.isRegularFile(disabled)) {
@@ -240,45 +329,130 @@ public final class ModService {
         } catch (IOException e) {
             throw new LauncherException(
                     LauncherException.MODS,
-                    "Не получилось переключить мод.",
-                    "Закройте игру и попробуйте снова.",
+                    "Не удалось включить или выключить файл.",
+                    "Закройте игру и проверьте папку сборки.",
                     e
             );
         }
-        ModStore store = store(instance);
-        store.findByFile(fileName).ifPresent(mod -> store.put(mod.withEnabled(enabled)));
+        if (mod != null) {
+            store.put(mod.withEnabled(enabled));
+        }
     }
 
-    public void remove(Instance instance, String fileName) {
-        Path modsDir = instance.modsDir(paths.instances());
+    public void remove(Instance instance, String location) {
+        ModStore store = store(instance);
+        InstalledMod mod = store.findByLocation(location).orElse(null);
+        String relative = mod != null ? mod.relativePath() : location;
+        Path gameDir = instance.gameDir(paths.instances()).normalize();
+        Path active = resolveInside(gameDir, relative);
+        Path disabled = active.resolveSibling(active.getFileName() + DISABLED);
         try {
-            Files.deleteIfExists(modsDir.resolve(fileName));
-            Files.deleteIfExists(modsDir.resolve(fileName + DISABLED));
+            Files.deleteIfExists(active);
+            Files.deleteIfExists(disabled);
         } catch (IOException e) {
             throw new LauncherException(
                     LauncherException.MODS,
-                    "Не получилось удалить мод.",
-                    "Закройте игру и попробуйте снова.",
+                    "Не удалось удалить файл.",
+                    "Закройте игру и проверьте папку сборки.",
                     e
             );
         }
-        store(instance).remove(fileName);
+        if (mod != null) {
+            store.removeByLocation(mod.relativePath());
+        }
+    }
+
+    private void deleteRelative(Instance instance, String relative) {
+        Path gameDir = instance.gameDir(paths.instances()).normalize();
+        try {
+            Path file = resolveInside(gameDir, relative);
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(file.resolveSibling(file.getFileName() + DISABLED));
+        } catch (IOException | LauncherException e) {
+            log.debug("Could not delete old content {} in {}", relative, instance.id(), e);
+        }
+    }
+
+    private static Path resolveInside(Path root, String relative) {
+        Path resolved = root.resolve(relative == null ? "" : relative).normalize();
+        if (!resolved.startsWith(root) || resolved.equals(root)) {
+            throw new LauncherException(
+                    LauncherException.BAD_INPUT,
+                    "Некорректный путь к файлу.",
+                    "Обновите список контента и попробуйте снова."
+            );
+        }
+        return resolved;
+    }
+
+    private static String relative(Path gameDir, Path file) {
+        Path normalizedGame = gameDir.toAbsolutePath().normalize();
+        Path normalizedFile = file.toAbsolutePath().normalize();
+        if (!normalizedFile.startsWith(normalizedGame)) {
+            return normalizedFile.toString();
+        }
+        return normalizedGame.relativize(normalizedFile).toString().replace('\\', '/');
+    }
+
+    private static String safeFileName(String value) {
+        if (value == null || value.isBlank()) {
+            return "download.bin";
+        }
+        try {
+            String name = Path.of(value.replace('\\', '/')).getFileName().toString();
+            if (name.isBlank() || ".".equals(name) || "..".equals(name)) {
+                return "download.bin";
+            }
+            return name;
+        } catch (RuntimeException e) {
+            return value.replaceAll("[\\\\/:*?\"<>|]", "_");
+        }
     }
 
     public List<ModSearchResult> search(
             Instance instance,
             String query,
-            String projectType,
+            ContentType type,
             int limit,
             int offset
     ) {
-        String loader = ModrinthClient.loaderName(instance.loader());
-        return modrinth.search(query, instance.minecraftVersion(), loader, projectType, limit, offset).join();
+        String loader = type.needsLoader() ? ModrinthClient.loaderName(instance.loader()) : null;
+        return modrinth.search(query, instance.minecraftVersion(), loader, type.id(), limit, offset).join();
     }
 
-    public List<ModrinthDtos.Version> compatibleVersions(Instance instance, String projectId) {
-        String loader = ModrinthClient.loaderName(instance.loader());
+    public List<ModrinthDtos.Version> compatibleVersions(
+            Instance instance,
+            String projectId,
+            ContentType type
+    ) {
+        String loader;
+        if (type != null && type.needsLoader()) {
+            loader = ModrinthClient.loaderName(instance.loader());
+        } else if (type == ContentType.DATAPACK) {
+            // Datapacks are a loader on Modrinth projects that also ship mod
+            // jars. Without this filter the list mixes both files.
+            loader = "datapack";
+        } else {
+            loader = null;
+        }
         return modrinth.versions(projectId, instance.minecraftVersion(), loader).join();
+    }
+
+    public List<String> worlds(Instance instance) {
+        Path saves = instance.gameDir(paths.instances()).resolve("saves");
+        if (!Files.isDirectory(saves)) {
+            return List.of();
+        }
+        try (var stream = Files.list(saves)) {
+            return stream.filter(Files::isDirectory)
+                    .filter(path -> Files.isRegularFile(path.resolve("level.dat")))
+                    .map(path -> path.getFileName().toString())
+                    .sorted(String.CASE_INSENSITIVE_ORDER)
+                    .toList();
+        } catch (IOException e) {
+            log.debug("Could not list worlds for {}", instance.id(), e);
+            return List.of();
+        }
     }
 
     public Optional<InstalledModView> find(Instance instance, String projectId) {

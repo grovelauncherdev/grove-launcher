@@ -133,6 +133,7 @@ public final class InstanceStore {
             Files.createDirectories(instance.gameDir(root).resolve("saves"));
             Files.createDirectories(instance.gameDir(root).resolve("resourcepacks"));
             Files.createDirectories(instance.gameDir(root).resolve("shaderpacks"));
+            Files.createDirectories(instance.gameDir(root).resolve("datapacks"));
             Files.createDirectories(instance.gameDir(root).resolve("config"));
             Files.createDirectories(instance.gameDir(root).resolve("logs"));
             Files.createDirectories(instance.gameDir(root).resolve("crash-reports"));

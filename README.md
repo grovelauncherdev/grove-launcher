@@ -17,17 +17,18 @@ Grove запускает Minecraft: Java Edition и держит сборки в
 
 - Vanilla, Fabric, Quilt, Forge и NeoForge.
 - Официальные манифесты Mojang, общий кэш версий, библиотек и ассетов.
-- Изоляция: у каждой сборки своя папка `game`, свои моды и настройки.
+- Изоляция: у каждой сборки своя папка `game`, свой контент и настройки.
 - Память, разрешение, полноэкранный режим, JVM-аргументы и отдельный путь к Java для каждой сборки.
 - Поиск установленных Java, скачивание Temurin через Adoptium и проверка версии перед запуском.
 - Остановка игры из лаунчера и поток логов в реальном времени.
 
-### Моды
+### Контент
 
-- Поиск и установка с Modrinth.
-- Обязательные зависимости подтягиваются сразу.
-- Включение, выключение и удаление модов.
-- Импорт сторонних jar в папку сборки.
+- Каталог Modrinth: моды, ресурспаки, шейдеры и датапаки.
+- Моды подбираются под версию игры и загрузчик, обязательные зависимости ставятся сразу.
+- Ресурспаки и шейдеры ложатся в свои папки сборки, датапаки можно ставить в конкретный мир.
+- Включение, выключение и удаление контента.
+- Импорт сторонних файлов из папок сборки.
 
 ### Сборки Modrinth
 
@@ -103,22 +104,22 @@ powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -JcefDir "D
 Соберите архив и установщик из готовой папки `dist-app\Grove`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.2.2 -SkipBuild
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.2.3 -SkipBuild
 ```
 
 Без `-SkipBuild` скрипт сначала вызовет `package-windows.ps1`. Результат:
 
 - `build\release\Grove-win-x64.zip` — архив приложения;
-- `build\release\GroveSetup-0.2.2.exe` — веб-установщик (~0.4 МБ), скачивает архив;
-- `build\release\GroveSetup-0.2.2-offline.exe` — офлайн-установщик (~203 МБ), архив уже внутри.
+- `build\release\GroveSetup-0.2.3.exe` — веб-установщик (~0.4 МБ), скачивает архив;
+- `build\release\GroveSetup-0.2.3-offline.exe` — офлайн-установщик (~204 МБ), архив уже внутри.
 
 Опубликуйте файлы в релизе:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.2.2
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.2.3
 ```
 
-Установщик ставит Grove в `%LOCALAPPDATA%\Programs\Grove` без прав администратора, создаёт ярлыки и запись в «Удаление программ». Данные в `%APPDATA%\Grove` не трогаются. Тихая установка: `GroveSetup-0.2.2.exe /S`, удаление: `Uninstall.exe /uninstall /S`.
+Установщик ставит Grove в `%LOCALAPPDATA%\Programs\Grove` без прав администратора, создаёт ярлыки и запись в «Удаление программ». Данные в `%APPDATA%\Grove` не трогаются. Тихая установка: `GroveSetup-0.2.3.exe /S`, удаление: `Uninstall.exe /uninstall /S`.
 
 Встроенная проверка обновлений ищет в последнем релизе первый `.exe`-ассет, поэтому `GroveSetup` одновременно служит и обновлением.
 
@@ -195,7 +196,7 @@ grove-launcher/
 │   ├── core/       HTTP, загрузки, пути, платформа
 │   ├── crash/      разбор логов и отчётов
 │   ├── game/       версии, загрузчики, Java, запуск, настройки
-│   ├── mods/       Modrinth и локальные моды
+│   ├── mods/       Modrinth, контент сборки и локальные файлы
 │   ├── ui/         JCEF, локальный сервер, мост
 │   └── update/     проверка релизов GitHub
 ├── src/main/resources/web/   HTML, CSS, JS, шрифты, skinview3d

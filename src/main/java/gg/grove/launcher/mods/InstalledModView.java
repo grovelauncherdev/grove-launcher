@@ -9,7 +9,9 @@ public record InstalledModView(
         String iconUrl,
         long downloads,
         boolean enabled,
-        boolean fileExists
+        boolean fileExists,
+        String contentType,
+        String location
 ) {
     public static InstalledModView of(InstalledMod mod, boolean fileExists) {
         return new InstalledModView(
@@ -21,7 +23,9 @@ public record InstalledModView(
                 mod.iconUrl(),
                 mod.downloads(),
                 mod.enabled(),
-                fileExists
+                fileExists,
+                mod.type().id(),
+                mod.relativePath()
         );
     }
 }

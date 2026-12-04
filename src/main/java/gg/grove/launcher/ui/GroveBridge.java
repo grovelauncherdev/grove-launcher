@@ -198,19 +198,23 @@ public final class GroveBridge extends CefNativeAdapter implements CefMessageRou
             case "mods.installed" -> service.installedMods(text(params, "id"));
             case "mods.search" -> task(service.searchMods(params));
             case "mods.versions" -> task(service.modVersions(
-                    text(params, "instanceId"), text(params, "projectId")));
+                    text(params, "instanceId"), text(params, "projectId"),
+                    text(params, "contentType")));
             case "mods.install" -> task(service.installMod(
-                    text(params, "instanceId"), text(params, "versionId")));
+                    text(params, "instanceId"), text(params, "versionId"),
+                    text(params, "contentType"), text(params, "world")));
+            case "mods.worlds" -> service.contentWorlds(text(params, "instanceId"));
             case "mods.toggle" -> {
                 service.toggleMod(
                         text(params, "instanceId"),
-                        text(params, "fileName"),
+                        firstNonBlank(text(params, "location"), text(params, "fileName")),
                         bool(params, "enabled")
                 );
                 yield Map.of();
             }
             case "mods.remove" -> {
-                service.removeMod(text(params, "instanceId"), text(params, "fileName"));
+                service.removeMod(text(params, "instanceId"),
+                        firstNonBlank(text(params, "location"), text(params, "fileName")));
                 yield Map.of();
             }
             case "modpacks.search" -> task(service.searchModpacks(params));
@@ -303,6 +307,10 @@ public final class GroveBridge extends CefNativeAdapter implements CefMessageRou
 
     private static String nullSafe(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String firstNonBlank(String first, String second) {
+        return first != null && !first.isBlank() ? first : second;
     }
 
     private static int number(Map<String, Object> params, String key, int fallback) {

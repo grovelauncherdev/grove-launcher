@@ -57,12 +57,51 @@ public final class ModStore {
         }
     }
 
+    public Optional<InstalledMod> findByLocation(String location) {
+        lock.lock();
+        try {
+            if (location == null || location.isBlank()) {
+                return Optional.empty();
+            }
+            Optional<InstalledMod> exact = mods.stream()
+                    .filter(mod -> mod.relativePath().equals(location))
+                    .findFirst();
+            if (exact.isPresent()) {
+                return exact;
+            }
+            return mods.stream()
+                    .filter(mod -> mod.fileName().equals(location))
+                    .findFirst();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public Optional<InstalledMod> findByProject(ContentType type, String projectId) {
+        lock.lock();
+        try {
+            return mods.stream()
+                    .filter(mod -> mod.type() == type && mod.projectId().equals(projectId))
+                    .findFirst();
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public void put(InstalledMod mod) {
         lock.lock();
         try {
             List<InstalledMod> next = new ArrayList<>(mods);
-            next.removeIf(existing -> existing.projectId().equals(mod.projectId())
-                    || existing.fileName().equals(mod.fileName()));
+            next.removeIf(existing -> {
+                if (existing.relativePath().equals(mod.relativePath())) {
+                    return true;
+                }
+                if (mod.type() == ContentType.DATAPACK) {
+                    return false;
+                }
+                return existing.type() == mod.type()
+                        && existing.projectId().equals(mod.projectId());
+            });
             next.add(mod);
             save(next);
             mods = next;
@@ -78,6 +117,26 @@ public final class ModStore {
             if (!next.removeIf(mod -> mod.fileName().equals(fileName))) {
                 return;
             }
+            save(next);
+            mods = next;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void removeByLocation(String location) {
+        lock.lock();
+        try {
+            Optional<InstalledMod> match = mods.stream()
+                    .filter(mod -> mod.relativePath().equals(location)
+                            || mod.fileName().equals(location))
+                    .findFirst();
+            if (match.isEmpty()) {
+                return;
+            }
+            String relative = match.get().relativePath();
+            List<InstalledMod> next = new ArrayList<>(mods);
+            next.removeIf(mod -> mod.relativePath().equals(relative));
             save(next);
             mods = next;
         } finally {
@@ -107,8 +166,8 @@ public final class ModStore {
         } catch (IOException e) {
             throw new LauncherException(
                     LauncherException.MODS,
-                    "Не получилось сохранить список модов.",
-                    "Проверьте права на папку инстанса.",
+                    "Не удалось сохранить список контента.",
+                    "Проверьте права на папку сборки и попробуйте ещё раз.",
                     e
             );
         }
