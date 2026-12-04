@@ -319,6 +319,27 @@ function selectTheme(id) {
     if (input) input.value = theme.id;
     applyTheme(theme.id);
     updateThemeSelection();
+    persistAppearance();
+}
+
+let appearanceTimer = 0;
+
+function persistAppearance() {
+    clearTimeout(appearanceTimer);
+    appearanceTimer = setTimeout(async () => {
+        try {
+            const saved = await call('settings.appearance', {
+                theme: currentTheme,
+                accent: currentAccent || ''
+            });
+            if (saved && state.settings) {
+                state.settings.theme = saved.theme;
+                state.settings.accent = saved.accent;
+            }
+        } catch (error) {
+            toastError(error);
+        }
+    }, 180);
 }
 
 function toast(message, kind = 'ok', hint = '') {
@@ -961,7 +982,7 @@ function settingsHtml() {
             </div>`).join('')
         : '<div class="notice">' + icon('cpu') + '<span>Java пока не найдена. Grove скачает нужную версию при первом запуске игры.</span></div>';
 
-    return `<div class="page">
+    return `<div class="page settings-page">
         ${pageHead('Grove', 'Настройки', 'Общие параметры для новых сборок. Память и Java можно переопределить внутри каждой сборки.', `<button class="btn primary" type="submit" form="settingsForm">${icon('check')} Сохранить</button>`)}
         <form id="settingsForm" class="settings-layout" autocomplete="off">
             <div class="settings-stack">
@@ -1247,6 +1268,7 @@ async function refreshAccounts() {
 async function refreshSettings() {
     try {
         state.settings = await call('settings.get');
+        currentAccent = normalizeAccent(state.settings.accent);
         applyTheme(state.settings.theme);
         if (state.view === 'settings') renderView();
     } catch (error) {
@@ -1396,11 +1418,13 @@ async function saveSettings() {
         autoUpdate: flag('autoUpdate'),
         showSnapshots: flag('showSnapshots'),
         javaPath: read('setJavaPath')?.value || '',
-        gpu: read('setGpu')?.value || 'auto'
+        gpu: read('setGpu')?.value || 'auto',
+        accent: currentAccent || ''
     };
     try {
         const saved = await call('settings.save', payload);
         state.settings = saved;
+        currentAccent = normalizeAccent(saved.accent);
         applyTheme(saved.theme);
         renderAll();
         toast('Настройки сохранены');
@@ -2428,6 +2452,7 @@ document.addEventListener('input', event => {
     const input = event.target;
     if (input instanceof HTMLInputElement && input.id === 'setAccent') {
         applyAccent(input.value, true);
+        persistAppearance();
         return;
     }
     if (!(input instanceof HTMLInputElement) || input.type !== 'range' || !input.hasAttribute('data-gb')) return;
@@ -2486,9 +2511,11 @@ document.addEventListener('click', async event => {
                 break;
             case 'pick-accent':
                 applyAccent(element.dataset.accent, true);
+                persistAppearance();
                 break;
             case 'reset-accent':
                 applyAccent(null, true);
+                persistAppearance();
                 break;
             case 'play':
                 await playInstance(instance);
@@ -2949,7 +2976,8 @@ async function boot() {
             autoUpdate: true,
             showSnapshots: false,
             javaPath: null,
-            gpu: 'auto'
+            gpu: 'auto',
+            accent: null
         };
         state.javas = data.javas || [];
         state.gpus = data.gpus || [];
@@ -2957,6 +2985,7 @@ async function boot() {
         if (!state.instances.some(instance => instance.id === state.settings.activeInstanceId)) {
             state.settings.activeInstanceId = state.instances[0]?.id || null;
         }
+        currentAccent = normalizeAccent(state.settings.accent);
         applyTheme(state.settings.theme);
         renderAll();
         $('#shell')?.classList.add('ready');

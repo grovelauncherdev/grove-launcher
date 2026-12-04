@@ -103,22 +103,22 @@ powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -JcefDir "D
 Соберите архив и установщик из готовой папки `dist-app\Grove`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.2.0 -SkipBuild
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.2.1 -SkipBuild
 ```
 
 Без `-SkipBuild` скрипт сначала вызовет `package-windows.ps1`. Результат:
 
 - `build\release\Grove-win-x64.zip` — архив приложения;
-- `build\release\GroveSetup-0.2.0.exe` — веб-установщик (~0.4 МБ), скачивает архив;
-- `build\release\GroveSetup-0.2.0-offline.exe` — офлайн-установщик (~203 МБ), архив уже внутри.
+- `build\release\GroveSetup-0.2.1.exe` — веб-установщик (~0.4 МБ), скачивает архив;
+- `build\release\GroveSetup-0.2.1-offline.exe` — офлайн-установщик (~203 МБ), архив уже внутри.
 
 Опубликуйте файлы в релизе:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.2.0
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.2.1
 ```
 
-Установщик ставит Grove в `%LOCALAPPDATA%\Programs\Grove` без прав администратора, создаёт ярлыки и запись в «Удаление программ». Данные в `%APPDATA%\Grove` не трогаются. Тихая установка: `GroveSetup-0.2.0.exe /S`, удаление: `Uninstall.exe /uninstall /S`.
+Установщик ставит Grove в `%LOCALAPPDATA%\Programs\Grove` без прав администратора, создаёт ярлыки и запись в «Удаление программ». Данные в `%APPDATA%\Grove` не трогаются. Тихая установка: `GroveSetup-0.2.1.exe /S`, удаление: `Uninstall.exe /uninstall /S`.
 
 Встроенная проверка обновлений ищет в последнем релизе первый `.exe`-ассет, поэтому `GroveSetup` одновременно служит и обновлением.
 

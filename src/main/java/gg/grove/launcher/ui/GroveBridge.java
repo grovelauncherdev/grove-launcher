@@ -228,6 +228,7 @@ public final class GroveBridge extends CefNativeAdapter implements CefMessageRou
             case "skins.reset" -> task(service.clearSkin(text(params, "uuid")));
             case "settings.get" -> service.settings();
             case "settings.save" -> service.saveSettings(params);
+            case "settings.appearance" -> service.saveAppearance(params);
             case "system.gpus" -> service.gpus();
             case "java.list" -> service.javas();
             case "java.download" -> task(service.downloadJava(number(params, "major", 21)));

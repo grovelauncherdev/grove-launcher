@@ -767,11 +767,20 @@ public final class GroveService implements GameEventSink {
                 bool(params, "autoUpdate", current.autoUpdate()),
                 bool(params, "showSnapshots", current.showSnapshots()),
                 params.containsKey("javaPath") ? string(params, "javaPath") : current.javaPath(),
-                params.containsKey("gpu") ? string(params, "gpu") : current.gpu()
+                params.containsKey("gpu") ? string(params, "gpu") : current.gpu(),
+                params.containsKey("accent") ? string(params, "accent") : current.accent()
         );
         LauncherSettings saved = core.settings().update(next);
         emit("settings.changed", Map.of());
         return saved;
+    }
+
+    public LauncherSettings saveAppearance(Map<String, Object> params) {
+        LauncherSettings current = core.settings().get();
+        LauncherSettings next = current
+                .withTheme(stringOrDefault(params, "theme", current.theme()))
+                .withAccent(params.containsKey("accent") ? string(params, "accent") : current.accent());
+        return core.settings().update(next);
     }
 
     public List<Map<String, Object>> javas() {

@@ -2,7 +2,7 @@ package gg.grove.launcher.core;
 
 public final class UserAgent {
 
-    public static final String VERSION = "0.2.0";
+    public static final String VERSION = "0.2.1";
 
     private UserAgent() {
     }
