@@ -1,5 +1,10 @@
 package gg.grove.launcher.ui;
 
+import com.sun.jna.Library;
+import com.sun.jna.Native;
+import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.WinDef.HWND;
+import com.sun.jna.ptr.IntByReference;
 import gg.grove.launcher.app.LauncherCore;
 import me.friwi.jcefmaven.CefAppBuilder;
 import me.friwi.jcefmaven.EnumProgress;
@@ -41,6 +46,7 @@ import java.awt.event.WindowEvent;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -264,6 +270,7 @@ public final class GroveWindow {
             }
         });
         frame.setVisible(true);
+        setTitleBarTone(core.settings().get().theme());
         if (splash != null) {
             splash.dispose();
             splash = null;
@@ -272,6 +279,36 @@ public final class GroveWindow {
             browser.setFocus(true);
         }
         log.info("Window is open");
+    }
+
+    public void setTitleBarTone(String tone) {
+        boolean light = "light".equals(tone) || "frost".equals(tone);
+        SwingUtilities.invokeLater(() -> styleTitleBar(frame, light));
+    }
+
+    private static void styleTitleBar(JFrame window, boolean light) {
+        if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+            return;
+        }
+        try {
+            HWND hwnd = new HWND(Native.getWindowPointer(window));
+            IntByReference dark = new IntByReference(light ? 0 : 1);
+            if (Dwmapi.INSTANCE.DwmSetWindowAttribute(hwnd, 20, dark.getPointer(), 4) != 0) {
+                Dwmapi.INSTANCE.DwmSetWindowAttribute(hwnd, 19, dark.getPointer(), 4);
+            }
+            IntByReference caption = new IntByReference(light ? 0x00e5eff2 : 0x00121a16);
+            Dwmapi.INSTANCE.DwmSetWindowAttribute(hwnd, 35, caption.getPointer(), 4);
+            IntByReference text = new IntByReference(light ? 0x001b221a : 0x00dfe9ec);
+            Dwmapi.INSTANCE.DwmSetWindowAttribute(hwnd, 36, text.getPointer(), 4);
+        } catch (Throwable error) {
+            log.debug("Could not style the native window frame", error);
+        }
+    }
+
+    private interface Dwmapi extends Library {
+        Dwmapi INSTANCE = Native.load("dwmapi", Dwmapi.class);
+
+        int DwmSetWindowAttribute(HWND hwnd, int attribute, Pointer value, int size);
     }
 
     public void minimize() {

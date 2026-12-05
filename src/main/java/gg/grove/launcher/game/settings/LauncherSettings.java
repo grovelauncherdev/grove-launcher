@@ -23,7 +23,7 @@ public record LauncherSettings(
         width = Math.min(7680, Math.max(640, width));
         height = Math.min(4320, Math.max(480, height));
         jvmArgs = jvmArgs == null ? List.of() : List.copyOf(jvmArgs);
-        theme = theme == null || theme.isBlank() ? "system" : theme;
+        theme = theme == null || theme.isBlank() ? "grove" : theme;
         activeInstanceId = activeInstanceId == null || activeInstanceId.isBlank() ? null : activeInstanceId;
         javaPath = javaPath == null || javaPath.isBlank() ? null : javaPath;
         gpu = normalizeGpu(gpu);
@@ -37,7 +37,7 @@ public record LauncherSettings(
                 720,
                 false,
                 List.of(),
-                "system",
+                "grove",
                 false,
                 null,
                 true,

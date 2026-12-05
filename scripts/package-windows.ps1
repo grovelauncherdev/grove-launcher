@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.2.3",
+    [string]$Version = "0.3.0",
     [string]$JcefDir = "",
     [switch]$SkipTests
 )
@@ -17,8 +17,12 @@ try {
         throw "jpackage was not found in JAVA_HOME."
     }
 
-    $tasks = if ($SkipTests) { @("installDist") } else { @("test", "installDist") }
-    & (Join-Path $root "gradlew.bat") @tasks --no-daemon --console=plain
+    $gradlew = Join-Path $root "gradlew.bat"
+    if ($SkipTests) {
+        & $gradlew installDist --no-daemon --console=plain
+    } else {
+        & $gradlew test installDist --no-daemon --console=plain
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "Gradle build failed."
     }

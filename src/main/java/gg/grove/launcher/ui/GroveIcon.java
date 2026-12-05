@@ -2,6 +2,7 @@ package gg.grove.launcher.ui;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
@@ -22,17 +23,25 @@ public final class GroveIcon {
         Graphics2D g = image.createGraphics();
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(new Color(0x16201a));
-            g.fillRoundRect(0, 0, size, size, size / 4, size / 4);
+            g.setPaint(new GradientPaint(
+                    0, 0, new Color(0x1b2118),
+                    0, size, new Color(0x0b0e09)));
+            int arc = Math.round(size * 0.47f);
+            g.fillRoundRect(0, 0, size, size, arc, arc);
 
-            g.setColor(new Color(0xc6e6a1));
-            g.setStroke(new BasicStroke(Math.max(1f, size / 24f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            int ground = (int) (size * 0.76);
-            g.drawLine((int) (size * 0.18), ground, (int) (size * 0.82), ground);
+            Color copper = new Color(0xe7a06e);
+            double baseline = size * 0.69;
+            double sideHeight = size * 0.36;
+            double centerHeight = size * 0.52;
 
-            tree(g, size * 0.5, size * 0.18, size * 0.30, size * 0.42, new Color(0xd9f0b8));
-            tree(g, size * 0.3, size * 0.34, size * 0.20, size * 0.28, new Color(0x9fc978));
-            tree(g, size * 0.7, size * 0.34, size * 0.20, size * 0.28, new Color(0x9fc978));
+            tree(g, size * 0.295, baseline - sideHeight, size * 0.195, sideHeight, copper);
+            tree(g, size * 0.705, baseline - sideHeight, size * 0.195, sideHeight, copper);
+            tree(g, size * 0.5, baseline - centerHeight, size * 0.295, centerHeight, copper);
+
+            g.setColor(copper);
+            g.setStroke(new BasicStroke(Math.max(1.5f, size / 19.23f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int ground = (int) Math.round(size * 0.775);
+            g.drawLine((int) Math.round(size * 0.16), ground, (int) Math.round(size * 0.84), ground);
         } finally {
             g.dispose();
         }

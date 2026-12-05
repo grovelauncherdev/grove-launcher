@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
 
 /**
  * The only door between the page and Java. Every call is JSON in, JSON out;
@@ -37,6 +38,7 @@ public final class GroveBridge extends CefNativeAdapter implements CefMessageRou
     private final String origin;
     private final Runnable hideAction;
     private final Runnable quitAction;
+    private final Consumer<String> titleBarAction;
     private final ConcurrentLinkedQueue<Map<String, Object>> logQueue = new ConcurrentLinkedQueue<>();
     private volatile CefBrowser browser;
     private volatile Timer logTimer;
@@ -46,13 +48,15 @@ public final class GroveBridge extends CefNativeAdapter implements CefMessageRou
             ObjectMapper mapper,
             String origin,
             Runnable hideAction,
-            Runnable quitAction
+            Runnable quitAction,
+            Consumer<String> titleBarAction
     ) {
         this.service = service;
         this.mapper = mapper;
         this.origin = origin;
         this.hideAction = hideAction;
         this.quitAction = quitAction;
+        this.titleBarAction = titleBarAction;
         service.setSink(this);
     }
 
@@ -149,6 +153,10 @@ public final class GroveBridge extends CefNativeAdapter implements CefMessageRou
             }
             case "app.quit" -> {
                 quitAction.run();
+                yield Map.of();
+            }
+            case "app.titleBar" -> {
+                titleBarAction.accept(text(params, "tone"));
                 yield Map.of();
             }
             case "accounts.list" -> service.accounts();

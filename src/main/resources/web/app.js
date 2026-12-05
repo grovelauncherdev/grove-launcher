@@ -37,6 +37,187 @@ const state = {
     modal: null
 };
 
+const THEMES = [
+    { id: 'system', label: 'Системная', hint: 'Как в Windows', tone: 'auto', bg: '#0d0f0b', surface: '#11140e', accent: '#e7a06e' },
+    { id: 'grove', label: 'Полночь', hint: 'Тёмная сцена', tone: 'dark', bg: '#0d0f0b', surface: '#11140e', accent: '#e7a06e' },
+    { id: 'midnight', label: 'Сумрак', hint: 'Синяя ночь', tone: 'dark', bg: '#0a0e18', surface: '#131a2a', accent: '#9cc4ff' },
+    { id: 'ember', label: 'Угли', hint: 'Тёплый закат', tone: 'dark', bg: '#120e0b', surface: '#1e1712', accent: '#f0b878' },
+    { id: 'sakura', label: 'Сакура', hint: 'Розовая ночь', tone: 'dark', bg: '#120d12', surface: '#1d141b', accent: '#f5b3d0' },
+    { id: 'mono', label: 'Графит', hint: 'Строгий нейтральный', tone: 'dark', bg: '#0d0e0f', surface: '#17191b', accent: '#dfe6e9' },
+    { id: 'light', label: 'Светлая', hint: 'Тёплая бумага', tone: 'light', bg: '#f2efe5', surface: '#fbf9f2', accent: '#3e6b46' },
+    { id: 'frost', label: 'Мороз', hint: 'Холодный свет', tone: 'light', bg: '#eef2f6', surface: '#f9fbfd', accent: '#2f6f7a' }
+];
+
+const THEME_ALIASES = { dark: 'grove' };
+
+const ACCENTS = [
+    { label: 'Медь', hex: '#e7a06e' },
+    { label: 'Лайм', hex: '#c8e8a3' },
+    { label: 'Мята', hex: '#8fe3c0' },
+    { label: 'Небо', hex: '#9cc4ff' },
+    { label: 'Лаванда', hex: '#c4a7ff' },
+    { label: 'Роза', hex: '#f5a3c7' },
+    { label: 'Янтарь', hex: '#f2c879' },
+    { label: 'Коралл', hex: '#f29b82' },
+    { label: 'Лёд', hex: '#a9e4ef' }
+];
+
+function themeById(id) {
+    const key = THEME_ALIASES[id] || id;
+    return THEMES.find(theme => theme.id === key) || THEMES[0];
+}
+
+function resolvedTheme(id) {
+    const theme = themeById(id);
+    if (theme.id !== 'system') return theme;
+    return themeById(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'grove');
+}
+
+function normalizeAccent(value) {
+    if (!value) return null;
+    let hex = String(value).trim();
+    if (!hex.startsWith('#')) hex = `#${hex}`;
+    if (/^#[0-9a-f]{3}$/i.test(hex)) {
+        hex = `#${hex.slice(1).split('').map(char => char + char).join('')}`;
+    }
+    return /^#[0-9a-f]{6}$/i.test(hex) ? hex.toLowerCase() : null;
+}
+
+function colorLuminance(r, g, b) {
+    const channel = value => {
+        const scaled = value / 255;
+        return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function readStoredAccent() {
+    try {
+        return normalizeAccent(localStorage.getItem('grove.accent'));
+    } catch (ignored) {
+        return null;
+    }
+}
+
+let currentTheme = 'grove';
+let currentAccent = readStoredAccent();
+
+function applyAccent(value, persist = true) {
+    const root = document.documentElement;
+    const hex = normalizeAccent(value);
+    if (!hex) {
+        currentAccent = null;
+        ['--accent', '--accent-2', '--accent-ink', '--accent-soft', '--glow']
+            .forEach(name => root.style.removeProperty(name));
+        if (persist) {
+            try {
+                localStorage.removeItem('grove.accent');
+            } catch (ignored) {
+                // Storage can be blocked; the theme still applies.
+            }
+        }
+        updateAccentSelection();
+        return;
+    }
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    const luminance = colorLuminance(r, g, b);
+    const light = luminance > 0.52;
+    const inkDark = luminance > 0.40;
+    const tone = root.dataset.tone || 'dark';
+    const darken = tone === 'light' || light;
+    const mix = (channel, target) => Math.round(channel + (target - channel) * 0.18);
+    const accent2 = darken
+        ? `rgb(${mix(r, 0)}, ${mix(g, 0)}, ${mix(b, 0)})`
+        : `rgb(${mix(r, 255)}, ${mix(g, 255)}, ${mix(b, 255)})`;
+    currentAccent = hex;
+    root.style.setProperty('--accent', hex);
+    root.style.setProperty('--accent-2', accent2);
+    root.style.setProperty('--accent-ink', inkDark ? '#10160f' : '#f7faef');
+    root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, ${tone === 'light' ? .08 : .12})`);
+    root.style.setProperty('--glow', `0 14px 44px rgba(${r}, ${g}, ${b}, .18)`);
+    if (persist) {
+        try {
+            localStorage.setItem('grove.accent', hex);
+        } catch (ignored) {
+            // Storage can be blocked; the accent still applies.
+        }
+    }
+    updateAccentSelection();
+}
+
+function applyTheme(theme) {
+    const wanted = themeById(theme).id;
+    const resolved = resolvedTheme(wanted);
+    const root = document.documentElement;
+    currentTheme = wanted;
+    root.dataset.theme = resolved.id;
+    root.dataset.tone = resolved.tone;
+    applyAccent(currentAccent, false);
+    call('app.titleBar', { tone: resolved.tone }).catch(() => {});
+    try {
+        localStorage.setItem('grove.theme', wanted);
+    } catch (ignored) {
+        // A locked down profile may block storage; the theme still applies.
+    }
+}
+
+window.matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
+    if (currentTheme === 'system') applyTheme('system');
+});
+
+function updateThemeSelection() {
+    document.querySelectorAll('[data-action="pick-theme"]').forEach(button => {
+        const active = button.dataset.themeId === currentTheme;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+}
+
+function updateAccentSelection() {
+    document.querySelectorAll('[data-action="pick-accent"]').forEach(button => {
+        const active = Boolean(currentAccent) && button.dataset.accent.toLowerCase() === currentAccent;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const custom = document.getElementById('setAccent');
+    if (custom) {
+        custom.value = currentAccent || themeById(document.documentElement.dataset.theme).accent || '#e7a06e';
+    }
+    const reset = document.querySelector('[data-action="reset-accent"]');
+    if (reset) reset.disabled = !currentAccent;
+}
+
+function selectTheme(id) {
+    const theme = themeById(id);
+    const input = document.getElementById('setTheme');
+    if (input) input.value = theme.id;
+    applyTheme(theme.id);
+    updateThemeSelection();
+    persistAppearance();
+}
+
+let appearanceTimer = 0;
+
+function persistAppearance() {
+    clearTimeout(appearanceTimer);
+    appearanceTimer = setTimeout(async () => {
+        try {
+            const saved = await call('settings.appearance', {
+                theme: currentTheme,
+                accent: currentAccent || ''
+            });
+            if (saved && state.settings) {
+                state.settings.theme = saved.theme;
+                state.settings.accent = saved.accent;
+            }
+        } catch (error) {
+            toastError(error);
+        }
+    }, 180);
+}
+
 const LOADERS = [
     { id: 'vanilla', label: 'Vanilla' },
     { id: 'fabric', label: 'Fabric' },
@@ -263,185 +444,6 @@ function sigil(id) {
     return `<span class="sigil" aria-hidden="true">${cells.map(cell =>
         `<i style="${cell.on ? `background:var(--accent);opacity:${0.4 + ((cell.x + cell.y) % 3) * 0.2}` : ''}"></i>`
     ).join('')}</span>`;
-}
-
-const THEMES = [
-    { id: 'system', label: 'Системная', hint: 'Как в Windows', tone: 'auto', bg: '#0c100d', surface: '#151b16', accent: '#c8e8a3' },
-    { id: 'grove', label: 'Grove', hint: 'Тёмная зелень', tone: 'dark', bg: '#0c100d', surface: '#151b16', accent: '#c8e8a3' },
-    { id: 'midnight', label: 'Полночь', hint: 'Синий сумрак', tone: 'dark', bg: '#0a0e18', surface: '#131a2a', accent: '#9cc4ff' },
-    { id: 'sakura', label: 'Сакура', hint: 'Розовая ночь', tone: 'dark', bg: '#120d12', surface: '#1d141b', accent: '#f5b3d0' },
-    { id: 'ember', label: 'Угли', hint: 'Тёплый закат', tone: 'dark', bg: '#120e0b', surface: '#1e1712', accent: '#f0b878' },
-    { id: 'mono', label: 'Графит', hint: 'Строгий нейтральный', tone: 'dark', bg: '#0d0e0f', surface: '#17191b', accent: '#dfe6e9' },
-    { id: 'light', label: 'Светлая', hint: 'Тёплая бумага', tone: 'light', bg: '#f2efe5', surface: '#fbf9f2', accent: '#3e6b46' },
-    { id: 'frost', label: 'Мороз', hint: 'Холодный свет', tone: 'light', bg: '#eef2f6', surface: '#f9fbfd', accent: '#2f6f7a' }
-];
-
-const THEME_ALIASES = { dark: 'grove' };
-
-const ACCENTS = [
-    { label: 'Лайм', hex: '#c8e8a3' },
-    { label: 'Мята', hex: '#8fe3c0' },
-    { label: 'Небо', hex: '#9cc4ff' },
-    { label: 'Лаванда', hex: '#c4a7ff' },
-    { label: 'Роза', hex: '#f5a3c7' },
-    { label: 'Янтарь', hex: '#f2c879' },
-    { label: 'Коралл', hex: '#f29b82' },
-    { label: 'Лёд', hex: '#a9e4ef' }
-];
-
-function themeById(id) {
-    const key = THEME_ALIASES[id] || id;
-    return THEMES.find(theme => theme.id === key) || THEMES[0];
-}
-
-function resolvedTheme(id) {
-    const theme = themeById(id);
-    if (theme.id !== 'system') return theme;
-    return themeById(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'grove');
-}
-
-function readStoredAccent() {
-    try {
-        return normalizeAccent(localStorage.getItem('grove.accent'));
-    } catch (ignored) {
-        return null;
-    }
-}
-
-let currentTheme = 'system';
-let currentAccent = readStoredAccent();
-
-function normalizeAccent(value) {
-    if (!value) return null;
-    let hex = String(value).trim();
-    if (!hex.startsWith('#')) hex = `#${hex}`;
-    if (/^#[0-9a-f]{3}$/i.test(hex)) {
-        hex = `#${hex.slice(1).split('').map(char => char + char).join('')}`;
-    }
-    return /^#[0-9a-f]{6}$/i.test(hex) ? hex.toLowerCase() : null;
-}
-
-function colorLuminance(r, g, b) {
-    const channel = value => {
-        const scaled = value / 255;
-        return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-
-function applyAccent(value, persist = true) {
-    const root = document.documentElement;
-    const hex = normalizeAccent(value);
-    if (!hex) {
-        currentAccent = null;
-        ['--accent', '--accent-2', '--accent-ink', '--accent-soft', '--glow']
-            .forEach(name => root.style.removeProperty(name));
-        if (persist) {
-            try {
-                localStorage.removeItem('grove.accent');
-            } catch (ignored) {
-                // Storage can be blocked; the theme still applies.
-            }
-        }
-        updateAccentSelection();
-        return;
-    }
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-    const luminance = colorLuminance(r, g, b);
-    const light = luminance > 0.52;
-    const inkDark = luminance > 0.40;
-    const tone = root.dataset.tone || 'dark';
-    const darken = tone === 'light' || light;
-    const mix = (channel, target) => Math.round(channel + (target - channel) * 0.18);
-    const accent2 = darken
-        ? `rgb(${mix(r, 0)}, ${mix(g, 0)}, ${mix(b, 0)})`
-        : `rgb(${mix(r, 255)}, ${mix(g, 255)}, ${mix(b, 255)})`;
-    currentAccent = hex;
-    root.style.setProperty('--accent', hex);
-    root.style.setProperty('--accent-2', accent2);
-    root.style.setProperty('--accent-ink', inkDark ? '#10160f' : '#f7faef');
-    root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, ${tone === 'light' ? .08 : .12})`);
-    root.style.setProperty('--glow', `0 14px 44px rgba(${r}, ${g}, ${b}, .18)`);
-    if (persist) {
-        try {
-            localStorage.setItem('grove.accent', hex);
-        } catch (ignored) {
-            // Storage can be blocked; the accent still applies.
-        }
-    }
-    updateAccentSelection();
-}
-
-function applyTheme(theme) {
-    const wanted = themeById(theme).id;
-    const resolved = resolvedTheme(wanted);
-    const root = document.documentElement;
-    currentTheme = wanted;
-    root.dataset.theme = resolved.id;
-    root.dataset.tone = resolved.tone;
-    applyAccent(currentAccent, false);
-    try {
-        localStorage.setItem('grove.theme', wanted);
-    } catch (ignored) {
-        // A locked down profile may block storage; the theme still applies.
-    }
-}
-
-window.matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
-    if (currentTheme === 'system') applyTheme('system');
-});
-
-function updateThemeSelection() {
-    document.querySelectorAll('[data-action="pick-theme"]').forEach(button => {
-        const active = button.dataset.themeId === currentTheme;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-checked', active ? 'true' : 'false');
-    });
-}
-
-function updateAccentSelection() {
-    document.querySelectorAll('[data-action="pick-accent"]').forEach(button => {
-        const active = Boolean(currentAccent) && button.dataset.accent.toLowerCase() === currentAccent;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-checked', active ? 'true' : 'false');
-    });
-    const custom = document.getElementById('setAccent');
-    if (custom) {
-        custom.value = currentAccent || themeById(document.documentElement.dataset.theme).accent || '#c8e8a3';
-    }
-    const reset = document.querySelector('[data-action="reset-accent"]');
-    if (reset) reset.disabled = !currentAccent;
-}
-
-function selectTheme(id) {
-    const theme = themeById(id);
-    const input = document.getElementById('setTheme');
-    if (input) input.value = theme.id;
-    applyTheme(theme.id);
-    updateThemeSelection();
-    persistAppearance();
-}
-
-let appearanceTimer = 0;
-
-function persistAppearance() {
-    clearTimeout(appearanceTimer);
-    appearanceTimer = setTimeout(async () => {
-        try {
-            const saved = await call('settings.appearance', {
-                theme: currentTheme,
-                accent: currentAccent || ''
-            });
-            if (saved && state.settings) {
-                state.settings.theme = saved.theme;
-                state.settings.accent = saved.accent;
-            }
-        } catch (error) {
-            toastError(error);
-        }
-    }, 180);
 }
 
 function toast(message, kind = 'ok', hint = '') {
@@ -675,6 +677,7 @@ function updateLaunchProgress(payload) {
 function renderAll() {
     renderRail();
     renderTopbar();
+    renderStage();
     renderView();
 }
 
@@ -685,35 +688,33 @@ function renderRail() {
         head.className = `account-head ${account ? '' : 'is-empty'}`;
         head.style.backgroundImage = account ? `url('${skinSource(account)}')` : '';
     }
-    const name = $('#railName');
-    if (name) name.textContent = account ? account.username : 'Войти';
-    const kind = $('#railKind');
-    if (kind) {
-        kind.classList.toggle('has-badge', !!account);
-        if (account) {
-            kind.innerHTML = platformBadge(account.type);
-        } else {
-            kind.textContent = 'Microsoft, Ely.by или офлайн';
-        }
+    const card = $('#accountCard');
+    if (card) {
+        const label = account ? `${account.username} — сменить аккаунт` : 'Войти в аккаунт';
+        card.setAttribute('aria-label', label);
+        card.title = label;
     }
 
-    const list = $('#instanceList');
-    if (list) {
+    document.querySelectorAll('[data-nav]').forEach(button => {
+        button.classList.toggle('active', button.dataset.nav === state.view);
+    });
+
+    const tabs = $('#instanceTabs');
+    if (tabs) {
         const active = activeInstance();
-        if (!state.instances.length) {
-            list.innerHTML = '<div class="rail-empty">Пока ни одной сборки. Нажмите плюс, чтобы создать первую.</div>';
-        } else {
-            list.innerHTML = state.instances.map(instance => `
-                <button class="instance-item ${active?.id === instance.id ? 'active' : ''}" type="button" data-action="select-instance" data-id="${esc(instance.id)}">
-                    ${sigil(instance.id)}
-                    <span class="instance-copy">
-                        <span class="instance-name">${esc(instance.name)}</span>
-                        <span class="instance-meta">${esc(instance.minecraftVersion)} · ${esc(instance.loaderLabel)}</span>
-                    </span>
-                    ${state.running.has(instance.id) ? '<span class="instance-running" title="Игра запущена"></span>' : ''}
-                </button>
-            `).join('');
-        }
+        const items = state.instances.map(instance => {
+            const current = active?.id === instance.id;
+            const meta = `Minecraft ${instance.minecraftVersion} · ${instance.loaderLabel}`;
+            return `<button class="tab${current ? ' active' : ''}" type="button" data-action="select-instance"
+                    data-id="${esc(instance.id)}" title="${esc(meta)}"${current ? ' aria-current="page"' : ''}>
+                <span>${esc(instance.name)}</span>
+                ${state.running.has(instance.id) ? '<i class="tab-dot" title="Игра запущена"></i>' : ''}
+            </button>`;
+        }).join('');
+        tabs.innerHTML = `${items}
+            <button class="tab-add" id="newInstanceBtn" type="button" data-action="new-instance" title="Новая сборка" aria-label="Новая сборка">
+                ${icon('plus')}
+            </button>`;
     }
 
     const version = $('#appVersion');
@@ -724,17 +725,30 @@ function renderRail() {
 
 function renderTopbar() {
     const instance = activeInstance();
+    const shell = $('#shell');
+    const settingsView = state.view === 'settings';
+    if (shell) {
+        shell.classList.toggle('no-stage', settingsView);
+        shell.classList.toggle('no-tabs', settingsView);
+    }
+
     const crumbs = $('#crumbs');
     if (crumbs) {
-        let html = '<span>Сборки</span>';
-        if (instance) {
-            html += `<span class="sep">/</span><strong>${esc(instance.name)}</strong>`;
+        const crumb = (label, strong = false) => `<span class="sep">/</span>${strong
+            ? `<strong>${esc(label)}</strong>`
+            : `<span>${esc(label)}</span>`}`;
+        let html = '<b>Grove</b>';
+        if (settingsView) {
+            html += crumb('Настройки');
+        } else {
+            html += crumb('Сборки');
+            if (instance) html += crumb(instance.name, true);
+            if (state.view === 'mods') html += crumb('Контент');
+            if (state.view === 'logs') html += crumb('Логи');
         }
-        if (state.view === 'mods') html += '<span class="sep">/</span><span>Контент</span>';
-        if (state.view === 'logs') html += '<span class="sep">/</span><span>Логи</span>';
-        if (state.view === 'settings') html += '<span class="sep">/</span><span>Настройки</span>';
         crumbs.innerHTML = html;
     }
+
     const pill = $('#statusPill');
     if (pill) {
         const running = state.running.size > 0;
@@ -743,13 +757,40 @@ function renderTopbar() {
         const label = pill.querySelector('span:last-child');
         if (label) label.textContent = busy ? 'Работаю' : running ? 'Игра идёт' : 'Готов';
     }
-    const topName = $('#topAccountName');
+
+    const folder = $('#topFolderBtn');
+    if (folder) folder.hidden = !instance;
+}
+
+function renderStage() {
     const account = activeAccount();
-    if (topName) {
-        topName.innerHTML = account
-            ? `${esc(account.username)}${platformBadge(account.type)}`
-            : 'Аккаунт';
+    const instance = activeInstance();
+    const head = $('#stageHead');
+    if (head) {
+        head.className = `account-head ${account ? '' : 'is-empty'}`;
+        head.style.backgroundImage = account ? `url('${skinSource(account)}')` : '';
     }
+    const number = $('#stageNumber');
+    if (number) number.textContent = instance?.minecraftVersion || 'Grove';
+    const platform = $('#stagePlatform');
+    if (platform) platform.textContent = account ? (PLATFORM[account.type]?.title || 'Аккаунт') : 'Гость';
+    const name = $('#stageName');
+    if (name) name.textContent = account?.username || 'Гость';
+    const meta = $('#stageMeta');
+    if (meta) meta.textContent = account ? (account.skinUrl ? 'Скин загружен' : 'Скин аккаунта') : 'Войдите в аккаунт';
+    const switchButton = $('#stageAccount');
+    if (switchButton) {
+        const label = account ? `Сменить аккаунт: ${account.username}` : 'Войти в аккаунт';
+        switchButton.title = label;
+        switchButton.setAttribute('aria-label', label);
+    }
+    const edit = $('#stageEdit');
+    if (edit) {
+        const canEdit = account?.type === 'MICROSOFT';
+        edit.hidden = !canEdit;
+        if (canEdit) edit.dataset.uuid = account.uuid;
+    }
+    if (state.view !== 'settings') mountSkinStage();
 }
 
 function renderView() {
@@ -769,12 +810,9 @@ function renderView() {
             break;
         case 'settings':
             view.innerHTML = settingsHtml();
-            updateThemeSelection();
-            updateAccentSelection();
             break;
         default:
             view.innerHTML = dashboardHtml();
-            mountSkinStage();
             break;
     }
 }
@@ -804,76 +842,55 @@ function dashboardHtml() {
         ? Math.min(100, Math.round(launch.done / launch.total * 100))
         : null;
 
-    return `<div class="page">
-        <div class="hero">
-            <section class="hero-main">
-                <div class="hero-top">
-                    <span class="chip accent">Активная сборка</span>
-                    <span class="chip muted">${esc(instance.loaderLabel)}</span>
-                    ${running ? '<span class="chip">Игра идёт</span>' : ''}
-                </div>
-                <h1 class="hero-title">${esc(instance.name)}</h1>
-                <p class="hero-version">Minecraft ${esc(instance.minecraftVersion)}${instance.loader !== 'vanilla' && instance.loaderVersion ? ` · ${esc(instance.loaderLabel)} ${esc(instance.loaderVersion)}` : ''}</p>
-                <div class="hero-stats">
-                    <div class="hero-stat"><span class="label">Последний запуск</span><span class="value">${esc(playedLabel(instance.lastPlayed))}</span></div>
-                    <div class="hero-stat"><span class="label">Память</span><span class="value">${memoryGb(instance.memoryMb)} ГБ</span></div>
-                    <div class="hero-stat"><span class="label">Java</span><span class="value">${esc(java.label)}</span></div>
-                </div>
-                <div class="hero-actions">
-                    <button class="btn primary large play-btn ${running ? 'running' : ''}" type="button" data-action="${running ? 'stop' : 'play'}" ${launching && !running ? 'disabled' : ''}>
-                        ${icon(playIcon)}<span>${playLabel}</span>
-                    </button>
-                    <button class="btn" type="button" data-action="go" data-view="mods">${icon('grid')} Контент</button>
-                    <button class="btn icon-only" type="button" data-action="open-folder" title="Папка сборки" aria-label="Папка сборки">${icon('folder')}</button>
-                    <button class="btn icon-only" type="button" data-action="instance-settings" title="Настройки сборки" aria-label="Настройки сборки">${icon('settings')}</button>
-                </div>
-                <div class="hero-progress" id="launchProgress" ${launch ? '' : 'hidden'}>
-                    <div class="line"><strong id="launchStage">${esc(launch?.stage || 'Готовлю запуск')}</strong><span id="launchDetail">${esc(launch?.detail || '')}</span></div>
-                    <div class="progress-track"><div class="progress-fill ${percent === null ? 'indeterminate' : ''}" id="launchFill" style="width:${percent ?? 0}%"></div></div>
-                </div>
-            </section>
-            <aside class="skin-stage">
-                <canvas id="skinCanvas"></canvas>
-                <div class="skin-floor"></div>
-                <div class="skin-nametag ${account ? '' : 'is-guest'}">
-                    <span class="skin-nametag-name">${esc(account?.username || 'Гость')}</span>
-                    ${account ? platformBadge(account.type) : ''}
-                </div>
-                ${account?.type === 'MICROSOFT' ? `<button class="skin-edit" type="button" data-action="edit-skin" data-uuid="${esc(account.uuid)}" title="Сменить скин" aria-label="Сменить скин">${icon('shirt')}<span class="skin-edit-label">Сменить скин</span></button>` : ''}
-                <div class="skin-meta">
-                    <span class="skin-hint">Потяните, чтобы повернуть</span>
-                    <span class="skin-badge">${account ? 'Скин аккаунта' : 'Пример скина'}</span>
-                </div>
-            </aside>
-        </div>
-        <div class="quick-grid">
-            <button class="quick-card" type="button" data-action="go" data-view="settings">
-                <span class="quick-icon">${icon('cpu')}</span>
-                <span class="quick-title">Java</span>
-                <span class="quick-value">${esc(java.label)}</span>
-                <span class="quick-note">${esc(java.note)}</span>
-                <span class="quick-arrow">${icon('arrow')}</span>
-            </button>
-            <button class="quick-card" type="button" data-action="instance-settings">
-                <span class="quick-icon">${icon('memory')}</span>
-                <span class="quick-title">Память</span>
-                <span class="quick-value">${memoryGb(instance.memoryMb)} ГБ</span>
-                <span class="quick-note">Выделено этой сборке</span>
-                <span class="quick-arrow">${icon('arrow')}</span>
-            </button>
-            <button class="quick-card" type="button" data-action="go" data-view="mods">
-                <span class="quick-icon">${icon('grid')}</span>
-                <span class="quick-title">Контент</span>
-                <span class="quick-value">${instance.modCount}</span>
-                <span class="quick-note">Моды, ресурспаки, шейдеры и датапаки</span>
-                <span class="quick-arrow">${icon('arrow')}</span>
-            </button>
-        </div>
-        ${state.update?.available ? `<button class="update-banner" type="button" data-action="go" data-view="settings">
-            <span class="quick-icon">${icon('download')}</span>
-            <span class="update-banner-copy"><strong>Вышла версия ${esc(state.update.latestVersion)}</strong><span>Откройте настройки, чтобы скачать обновление.</span></span>
-            ${icon('arrow')}
-        </button>` : ''}
+    const stateLine = running ? 'Игра идёт' : account ? 'Готова к запуску' : 'Войдите, чтобы играть';
+    const played = instance.lastPlayed ? `последний раз ${playedLabel(instance.lastPlayed).toLowerCase()}` : 'ещё не запускали';
+    const loader = instance.loader !== 'vanilla' && instance.loaderVersion
+        ? `${instance.loaderLabel} ${instance.loaderVersion}`
+        : instance.loaderLabel;
+    const windowLabel = instance.fullscreen ? 'Полный экран' : `${instance.width} × ${instance.height}`;
+
+    return `<div class="dash">
+        <section class="dash-main">
+            <span class="dash-kicker">Активная сборка</span>
+            <h1 class="dash-title">${esc(instance.name)}</h1>
+            <p class="dash-version">Minecraft ${esc(instance.minecraftVersion)} <i aria-hidden="true"></i> ${esc(loader)}</p>
+            <p class="dash-ready">
+                <span class="dot${running ? ' live' : ''}" aria-hidden="true"></span>
+                ${esc(stateLine)}
+                <span class="sep" aria-hidden="true"></span>
+                ${esc(played)}
+            </p>
+
+            <div class="dash-actions">
+                <button class="btn primary large play-btn ${running ? 'running' : ''}" type="button" data-action="${running ? 'stop' : 'play'}" ${launching && !running ? 'disabled' : ''}>
+                    ${icon(playIcon)}<span>${playLabel}</span>
+                </button>
+                <button class="btn" type="button" data-action="go" data-view="mods">
+                    ${icon('grid')} Контент
+                    <span class="count">${instance.modCount}</span>
+                </button>
+                <button class="btn icon-only" type="button" data-action="open-folder" title="Папка сборки" aria-label="Папка сборки">${icon('folder')}</button>
+                <button class="btn icon-only" type="button" data-action="instance-settings" title="Настройки сборки" aria-label="Настройки сборки">${icon('settings')}</button>
+            </div>
+
+            <div class="dash-progress" id="launchProgress" ${launch ? '' : 'hidden'}>
+                <div class="line"><strong id="launchStage">${esc(launch?.stage || 'Готовлю запуск')}</strong><span id="launchDetail">${esc(launch?.detail || '')}</span></div>
+                <div class="progress-track"><div class="progress-fill ${percent === null ? 'indeterminate' : ''}" id="launchFill" style="width:${percent ?? 0}%"></div></div>
+            </div>
+
+            ${state.update?.available ? `<button class="update-banner dash-update" type="button" data-action="go" data-view="settings">
+                <span class="dash-update-icon">${icon('download')}</span>
+                <span class="update-banner-copy"><strong>Вышла версия ${esc(state.update.latestVersion)}</strong><span>Откройте настройки, чтобы скачать обновление.</span></span>
+                ${icon('arrow')}
+            </button>` : ''}
+
+            <dl class="stat-strip">
+                <div><dt>Память</dt><dd>${memoryGb(instance.memoryMb)} ГБ</dd></div>
+                <div><dt>Java</dt><dd title="${esc(java.note)}">${esc(java.label)}</dd></div>
+                <div><dt>Моды</dt><dd>${instance.modCount}</dd></div>
+                <div><dt>Окно</dt><dd>${esc(windowLabel)}</dd></div>
+            </dl>
+        </section>
     </div>`;
 }
 
@@ -1054,7 +1071,7 @@ function themePickerHtml() {
 
 function accentPickerHtml() {
     const theme = themeById(document.documentElement.dataset.theme || 'grove');
-    const custom = currentAccent || theme.accent || '#c8e8a3';
+    const custom = currentAccent || theme.accent || '#e7a06e';
     return `<div class="accent-row" role="radiogroup" aria-label="Акцентный цвет">
         ${ACCENTS.map(accent => `<button class="accent-swatch${currentAccent === accent.hex ? ' active' : ''}"
                 type="button" role="radio" aria-checked="${currentAccent === accent.hex}"
@@ -1108,6 +1125,20 @@ function settingsHtml() {
         ${pageHead('Grove', 'Настройки', 'Общие параметры для новых сборок. Память и Java можно переопределить внутри каждой сборки.', `<button class="btn primary" type="submit" form="settingsForm">${icon('check')} Сохранить</button>`)}
         <form id="settingsForm" class="settings-layout" autocomplete="off">
             <div class="settings-stack">
+                <section class="panel appearance-panel">
+                    <h3>Оформление</h3>
+                    <p class="panel-sub">Тема меняет палитру, акцент — цвет кнопок, ссылок и подсветки. Выбор применяется сразу.</p>
+                    <div class="field">
+                        <label>Тема</label>
+                        <div class="theme-grid" role="radiogroup" aria-label="Тема оформления">${themePickerHtml()}</div>
+                        <input type="hidden" id="setTheme" value="${currentTheme}">
+                    </div>
+                    <div class="field" style="margin-bottom:0">
+                        <label>Акцент</label>
+                        ${accentPickerHtml()}
+                        <span class="help">Подходит к любой теме. «По теме» возвращает акцент оформления.</span>
+                    </div>
+                </section>
                 <section class="panel">
                     <h3>Игра</h3>
                     <p class="panel-sub">Сколько памяти дать и каким будет окно по умолчанию.</p>
@@ -1162,16 +1193,6 @@ function settingsHtml() {
                 <section class="panel">
                     <h3>Поведение</h3>
                     <p class="panel-sub">Мелочи, которые делают запуск удобнее.</p>
-                    <div class="field">
-                        <label>Тема</label>
-                        <div class="theme-grid" role="radiogroup" aria-label="Тема оформления">${themePickerHtml()}</div>
-                        <input type="hidden" id="setTheme" value="${currentTheme}">
-                    </div>
-                    <div class="field">
-                        <label>Акцент</label>
-                        ${accentPickerHtml()}
-                        <span class="help">Цвет кнопок, ссылок и подсветки. Подходит к любой теме.</span>
-                    </div>
                     ${toggleRow('closeOnLaunch', 'Сворачивать при запуске', 'Grove спрячется в панель задач, игра останется на экране.', settings.closeOnLaunch)}
                     ${toggleRow('autoUpdate', 'Проверять обновления', 'Тихая проверка при старте. Ничего не скачается без вашего согласия.', settings.autoUpdate)}
                     ${toggleRow('showSnapshots', 'Показывать снапшоты', 'В списке версий появятся экспериментальные сборки Minecraft.', settings.showSnapshots)}
@@ -1330,8 +1351,11 @@ function appendLogs(lines) {
 /* Actions */
 
 function go(view) {
+    if (!activeInstance() && view !== 'settings') view = 'dashboard';
     state.view = view;
+    renderRail();
     renderTopbar();
+    renderStage();
     renderView();
     if (view === 'mods') ensureMods();
     if (view === 'logs') loadLogs();
@@ -1390,8 +1414,6 @@ async function refreshAccounts() {
 async function refreshSettings() {
     try {
         state.settings = await call('settings.get');
-        currentAccent = normalizeAccent(state.settings.accent);
-        applyTheme(state.settings.theme);
         if (state.view === 'settings') renderView();
     } catch (error) {
         toastError(error);
@@ -1550,7 +1572,7 @@ async function saveSettings() {
         height: Number(read('setHeight')?.value || 720),
         fullscreen: flag('fullscreen'),
         jvmArgs: read('setJvmArgs')?.value || '',
-        theme: read('setTheme')?.value || 'system',
+        theme: read('setTheme')?.value || currentTheme,
         closeOnLaunch: flag('closeOnLaunch'),
         autoUpdate: flag('autoUpdate'),
         showSnapshots: flag('showSnapshots'),
@@ -2636,13 +2658,6 @@ document.addEventListener('input', event => {
     if (valueLabel) valueLabel.textContent = `${value} ГБ`;
 });
 
-document.addEventListener('change', event => {
-    if (event.target?.id === 'setTheme') {
-        applyTheme(event.target.value);
-        updateThemeSelection();
-    }
-});
-
 document.addEventListener('submit', event => {
     if (event.target?.id === 'settingsForm') {
         event.preventDefault();
@@ -2824,7 +2839,7 @@ function disposeSkin() {
     } catch (ignored) {
         // A lost WebGL context can make dispose noisy; the canvas goes away.
     }
-    state.skin = { viewer: null, controls: null, raf: 0, key: null, canvas: null };
+    state.skin = { viewer: null, controls: null, raf: 0, key: null, canvas: null, width: 0, height: 0 };
 }
 
 function mountSkinStage() {
@@ -2835,13 +2850,14 @@ function mountSkinStage() {
     }
     const account = activeAccount();
     const key = `${account?.uuid || 'guest'}|${account?.skinUrl || ''}|${account?.skinModel || ''}`;
-    if (state.skin.viewer && state.skin.canvas === canvas && state.skin.key === key) {
+    const stage = canvas.parentElement;
+    const width = Math.max(260, Math.round(stage.clientWidth || 408));
+    const height = Math.max(320, Math.round(stage.clientHeight || 396));
+    if (state.skin.viewer && state.skin.canvas === canvas && state.skin.key === key
+        && state.skin.width === width && state.skin.height === height) {
         return;
     }
     disposeSkin();
-    const stage = canvas.parentElement;
-    const width = Math.max(260, stage.clientWidth || 408);
-    const height = Math.max(320, stage.clientHeight || 396);
     const source = account ? skinSource(account) : 'assets/steve.png';
     const probe = new Image();
     probe.onload = () => buildSkinViewer(canvas, width, height, source, key, account);
@@ -2860,17 +2876,17 @@ function buildSkinViewer(canvas, width, height, source, key, account) {
             model: account?.skinModel === 'slim' ? 'slim' : 'auto-detect'
         });
         viewer.background = null;
+        viewer.playerObject.rotation.y = 0.3;
         const controls = skinview3d.createOrbitControls(viewer);
         controls.enableZoom = false;
         controls.enablePan = false;
-        controls.autoRotate = true;
-        controls.autoRotateSpeed = 0.7;
+        controls.autoRotate = false;
         const tick = () => {
             if (!state.skin.viewer || state.skin.viewer !== viewer) return;
             controls.update();
             state.skin.raf = requestAnimationFrame(tick);
         };
-        state.skin = { viewer, controls, raf: 0, key, canvas };
+        state.skin = { viewer, controls, raf: 0, key, canvas, width, height };
         state.skin.raf = requestAnimationFrame(tick);
     } catch (error) {
         console.warn('Skin viewer could not start', error);
@@ -3118,9 +3134,9 @@ function bootError(error) {
 }
 
 async function boot() {
-    let storedTheme = 'system';
+    let storedTheme = 'grove';
     try {
-        storedTheme = localStorage.getItem('grove.theme') || 'system';
+        storedTheme = localStorage.getItem('grove.theme') || 'grove';
     } catch (ignored) {
         // Storage can be unavailable; the default theme is fine.
     }
@@ -3139,7 +3155,7 @@ async function boot() {
             height: 720,
             fullscreen: false,
             jvmArgs: [],
-            theme: 'system',
+            theme: 'grove',
             closeOnLaunch: false,
             activeInstanceId: null,
             autoUpdate: true,

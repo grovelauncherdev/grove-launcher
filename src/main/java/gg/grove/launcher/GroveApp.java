@@ -71,6 +71,12 @@ public final class GroveApp {
                         if (window != null) {
                             window.quit();
                         }
+                    },
+                    tone -> {
+                        GroveWindow window = windowRef.get();
+                        if (window != null) {
+                            window.setTitleBarTone(tone);
+                        }
                     }
             );
             GroveWindow window = new GroveWindow(core, web, bridge);

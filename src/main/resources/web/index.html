@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru" data-theme="dark">
+<html lang="ru" data-theme="grove" data-tone="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark light">
+    <meta name="color-scheme" content="dark">
     <title>Grove</title>
     <link rel="stylesheet" href="assets/fonts/fonts.css">
     <link rel="stylesheet" href="styles.css">
@@ -48,53 +48,42 @@
 </svg>
 
 <div class="shell" id="shell" aria-busy="true">
-    <aside class="rail">
-        <div class="brand">
+    <aside class="rail" aria-label="Навигация">
+        <button class="brand" type="button" data-action="go" data-view="dashboard" aria-label="Grove — сборки" title="Grove">
             <span class="brand-mark"><svg><use href="#i-grove"></use></svg></span>
-            <span class="brand-word">Grove</span>
-            <span class="brand-tag">лаунчер</span>
-        </div>
-
-        <button class="account-card" id="accountCard" type="button" data-action="open-accounts">
-            <span class="account-head" id="railHead"></span>
-            <span class="account-copy">
-                <span class="account-name" id="railName">Войти</span>
-                <span class="account-kind" id="railKind">Microsoft, Ely.by или офлайн</span>
-            </span>
-            <svg class="icon account-chevron"><use href="#i-chevron"></use></svg>
         </button>
 
-        <div class="rail-section">
-            <div class="rail-head">
-                <span>Сборки</span>
-                <button class="icon-btn" id="newInstanceBtn" type="button" data-action="new-instance" title="Новая сборка" aria-label="Новая сборка">
-                    <svg class="icon"><use href="#i-plus"></use></svg>
-                </button>
-            </div>
-            <nav class="instance-list" id="instanceList" aria-label="Сборки"></nav>
-        </div>
-
-        <div class="rail-foot">
-            <button class="rail-link" type="button" data-action="open-modpacks">
+        <nav class="rail-nav" aria-label="Разделы лаунчера">
+            <button class="rail-link" type="button" data-action="go" data-view="dashboard" data-nav="dashboard">
                 <svg class="icon"><use href="#i-grid"></use></svg>
-                <span>Готовые сборки</span>
+                <span>Сборки</span>
             </button>
-            <button class="rail-link" type="button" data-action="go" data-view="settings">
+            <button class="rail-link" type="button" data-action="go" data-view="mods" data-nav="mods">
+                <svg class="icon"><use href="#i-folder"></use></svg>
+                <span>Контент</span>
+            </button>
+            <button class="rail-link" type="button" data-action="open-modpacks">
+                <svg class="icon"><use href="#i-package"></use></svg>
+                <span>Готовые</span>
+            </button>
+            <button class="rail-link" type="button" data-action="go" data-view="logs" data-nav="logs">
+                <svg class="icon"><use href="#i-terminal"></use></svg>
+                <span>Логи</span>
+            </button>
+            <button class="rail-link" type="button" data-action="go" data-view="settings" data-nav="settings">
                 <svg class="icon"><use href="#i-settings"></use></svg>
                 <span>Настройки</span>
             </button>
-            <button class="rail-link" type="button" data-action="go" data-view="logs">
-                <svg class="icon"><use href="#i-terminal"></use></svg>
-                <span>Логи и краши</span>
-            </button>
-            <button class="rail-link" id="openRootBtn" type="button" data-action="open-root">
-                <svg class="icon"><use href="#i-folder"></use></svg>
-                <span>Папка лаунчера</span>
-            </button>
-            <div class="rail-version">
-                <span id="appVersion">Grove</span>
-                <button class="update-dot" id="updateDot" type="button" data-action="go" data-view="settings" hidden aria-label="Доступно обновление"></button>
-            </div>
+        </nav>
+
+        <button class="rail-account" id="accountCard" type="button" data-action="open-accounts" aria-label="Войти в аккаунт" title="Аккаунт">
+            <span class="account-head is-empty" id="railHead"></span>
+            <svg class="icon rail-account-cue"><use href="#i-chevron"></use></svg>
+        </button>
+
+        <div class="rail-version">
+            <span id="appVersion">Grove</span>
+            <button class="update-dot" id="updateDot" type="button" data-action="go" data-view="settings" hidden aria-label="Доступно обновление"></button>
         </div>
     </aside>
 
@@ -103,14 +92,40 @@
             <div class="crumbs" id="crumbs"></div>
             <div class="topbar-actions">
                 <span class="status-pill" id="statusPill"><span class="status-dot"></span><span>Готов</span></span>
-                <button class="ghost-btn" id="topAccount" type="button" data-action="open-accounts">
-                    <svg class="icon"><use href="#i-user"></use></svg>
-                    <span id="topAccountName">Аккаунт</span>
+                <button class="head-btn" id="topFolderBtn" type="button" data-action="open-folder" title="Открыть папку сборки" aria-label="Открыть папку сборки">
+                    <svg class="icon"><use href="#i-folder"></use></svg>
                 </button>
             </div>
         </header>
+        <nav class="instance-tabs" id="instanceTabs" aria-label="Сборки"></nav>
         <section class="view" id="view" tabindex="-1"></section>
     </main>
+
+    <aside class="stage" id="stage" aria-label="Профиль игрока">
+        <div class="stage-head">
+            <span>Профиль</span>
+            <span id="stagePlatform">Гость</span>
+        </div>
+        <div class="stage-figure" id="stageFigure">
+            <span class="stage-number" id="stageNumber" aria-hidden="true">Grove</span>
+            <canvas id="skinCanvas"></canvas>
+            <span class="stage-floor" aria-hidden="true"></span>
+        </div>
+        <div class="stage-foot">
+            <button class="stage-identity" id="stageAccount" type="button" data-action="open-accounts" title="Сменить аккаунт">
+                <span class="account-head is-empty" id="stageHead"></span>
+                <span class="stage-copy">
+                    <strong id="stageName">Гость</strong>
+                    <span id="stageMeta">Войдите в аккаунт</span>
+                </span>
+                <svg class="icon stage-chevron"><use href="#i-chevron"></use></svg>
+            </button>
+            <button class="stage-edit" id="stageEdit" type="button" data-action="edit-skin" title="Сменить скин" aria-label="Сменить скин" hidden>
+                <svg class="icon"><use href="#i-shirt"></use></svg>
+                <span>Скин</span>
+            </button>
+        </div>
+    </aside>
 </div>
 
 <div class="boot" id="boot">

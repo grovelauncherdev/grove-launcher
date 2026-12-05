@@ -48,8 +48,8 @@ Grove проверяет последний релиз на GitHub, скачив
 
 - JCEF и локальный сервер: нормальный origin для ES-модулей, текстур и моста Java ↔ JS.
 - 3D-просмотр скина на `skinview3d`.
-- Восемь тем на выбор: Grove, Полночь, Сакура, Угли, Графит, Светлая, Мороз и системная.
-- Свой акцентный цвет: восемь готовых оттенков или любой цвет с палитры. Акцент подстраивается под светлую и тёмную тему.
+- Восемь тем на выбор: Полночь, Сумрак, Угли, Сакура, Графит, Светлая, Мороз и системная.
+- Свой акцентный цвет: девять готовых оттенков или любой цвет с палитры. Акцент подстраивается под светлую и тёмную тему.
 - Русский интерфейс, короткие ошибки и подсказки, что делать дальше.
 
 ## Требования
@@ -95,6 +95,12 @@ powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -JcefDir "D:\grove\jcef"
 ```
 
+Иконка приложения лежит в `packaging\windows\grove.ico`. Пересобрать её из знака Grove:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\make-icon.ps1
+```
+
 Для установщика `.exe` или `.msi` средствами `jpackage` нужен WiX Toolset. Для web-установщика ниже WiX не нужен.
 
 ## Web-установщик
@@ -104,22 +110,22 @@ powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -JcefDir "D
 Соберите архив и установщик из готовой папки `dist-app\Grove`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.2.3 -SkipBuild
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version 0.3.0 -SkipBuild
 ```
 
 Без `-SkipBuild` скрипт сначала вызовет `package-windows.ps1`. Результат:
 
 - `build\release\Grove-win-x64.zip` — архив приложения;
-- `build\release\GroveSetup-0.2.3.exe` — веб-установщик (~0.4 МБ), скачивает архив;
-- `build\release\GroveSetup-0.2.3-offline.exe` — офлайн-установщик (~204 МБ), архив уже внутри.
+- `build\release\GroveSetup-0.3.0.exe` — веб-установщик (~0.4 МБ), скачивает архив;
+- `build\release\GroveSetup-0.3.0-offline.exe` — офлайн-установщик (~204 МБ), архив уже внутри.
 
 Опубликуйте файлы в релизе:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.2.3
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Version 0.3.0
 ```
 
-Установщик ставит Grove в `%LOCALAPPDATA%\Programs\Grove` без прав администратора, создаёт ярлыки и запись в «Удаление программ». Данные в `%APPDATA%\Grove` не трогаются. Тихая установка: `GroveSetup-0.2.3.exe /S`, удаление: `Uninstall.exe /uninstall /S`.
+Установщик ставит Grove в `%LOCALAPPDATA%\Programs\Grove` без прав администратора, создаёт ярлыки и запись в «Удаление программ». Данные в `%APPDATA%\Grove` не трогаются. Тихая установка: `GroveSetup-0.3.0.exe /S`, удаление: `Uninstall.exe /uninstall /S`.
 
 Встроенная проверка обновлений ищет в последнем релизе первый `.exe`-ассет, поэтому `GroveSetup` одновременно служит и обновлением.
 
@@ -189,6 +195,7 @@ Ely.by:
 grove-launcher/
 ├── build.gradle.kts
 ├── packaging/windows/grove.ico
+├── scripts/make-icon.ps1
 ├── scripts/package-windows.ps1
 ├── src/main/java/gg/grove/launcher/
 │   ├── app/        сборка сервисов и команды для интерфейса

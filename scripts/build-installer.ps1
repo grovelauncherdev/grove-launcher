@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.2.3",
+    [string]$Version = "0.3.0",
     [string]$JcefDir = "",
     [switch]$SkipBuild,
     [switch]$SkipTests,
